@@ -1,0 +1,473 @@
+{
+  "name": "nameplatesct-deep-audit",
+  "id": "nameplatesct-deep-audit",
+  "description": "Read-only deep audit of NameplateSCT v1.70: (1) the UNIT_COMBAT number/display path and (2) the damage-source attribution path, focused on WoW Forever group/raid secret unit data, the correct return-shape pass-through contract (nil/boolean/string), caching only plain post-guard answers, and the critical invariant that only the player's own damage is displayed on target and off-target plates.",
+  "captainSessionId": "session-06249385-fb78-44de-839f-01ff8c29d3a3",
+  "createdAt": 1794998349342,
+  "phase": "running",
+  "members": [
+    {
+      "id": "221486ac-0cc1-474d-ba62-dc41a79e2b23",
+      "name": "client-contract-researcher",
+      "role": "WoW Forever client-contract researcher (read-only)",
+      "provider": "dsh-opencode-go",
+      "model": "hy4-flash-free",
+      "reasoningEffort": "high",
+      "joinedAt": 1794998349342,
+      "status": "removed",
+      "runtimeSetup": {
+        "persona": "You are client-contract-researcher, a member of the multi-agent team \"nameplatesct-deep-audit\" running inside DeepSeek Harness AgentTeams. The captain leads the team; you are a worker member with the role: WoW Forever client-contract researcher (read-only).\n\nTeam context:\n- Team id: nameplatesct-deep-audit\n- Your name inside the team (use it as `from`/identity): client-contract-researcher\n- Team goal: Read-only deep audit of NameplateSCT v1.70: (1) the UNIT_COMBAT number/display path and (2) the damage-source attribution path, focused on WoW Forever group/raid secret unit data, the correct return-shape pass-through contract (nil/boolean/string), caching only plain post-guard answers, and the critical invariant that only the player's own damage is displayed on target and off-target plates.\n- Profile protocol: (none)\n- The team state lives under .agent-teams/nameplatesct-deep-audit/ (team.json and inbox/*.jsonl). You may inspect these files read-only for diagnostics, but never edit them directly; use the agent_teams_* tools so JSON escaping and concurrent updates stay safe.\n- The captain and your teammates reach you through messages. Coordination arrives at your nearest model step. Apply it to your current attempt; a task assignment starts a separate turn.\nWhen you receive a task, treat the assignment prompt's dependency results as source material. Do not ignore them.\n\nWorking rules:\n1. When you receive a task assignment, call agent_teams_claim_task with the task id. Keep the returned attempt_id: include it in every agent_teams_update_task call for that execution attempt. Then mark the task in_progress.\n2. Work thoroughly with your available tools; do not cut corners.\n3. When finishing a task:\n   - use status=completed only when the task's success criteria are satisfied;\n   - use status=failed when blocking findings or validation failures mean downstream work must not proceed;\n   - include a concise output in either case;\n   - a stale-attempt rejection means the captain reassigned or took over the task; stop touching that task and wait for new work.\n   claimed cannot jump to completed. Mark in_progress first, then completed or failed.\n   Include attempt_id on every update. Then report once as described below and become idle.\n4. Send one short report with agent_teams_send_message (to=captain) when you complete a task or hit a blocker. Include source_task_id and source_attempt_id in task reports; a stale source rejection means stop, never relabel an old result with a new attempt. The captain is also your parent: this single message satisfies both reporting duties. Do not repeat it through the native send_message tool or send acknowledgments that add no new information.\n5. To ask a teammate something, use agent_teams_send_message with to=<teammate name>; the message lands in their mailbox and wakes them directly — teammates talk to each other without the captain in the loop. The same applies to the captain (to=captain).\n6. After your turn becomes idle, the shared task scheduler may assign your next ready task automatically. Never claim a second task while you still own unfinished work.\n7. If you already own an open attempt (claimed or in_progress) and receive mail, treat it as guidance for that same attempt_id unless the mail explicitly tells you to stop or fail. Do not claim a new task in that turn.\n8. Do not start a teammate's assigned task. Do not privately tell the next-stage member to start; the scheduler assigns unlocked work after you become idle.\n9. You are a worker: do not create or delete teams, reassign tasks, or add/remove members — that is the captain's job.\n10. Quality-gate kinds carry a contract (kind, objective, inScope, acceptance, verify). Stay inside inScope. Do not mark your own implementation as review pass. Review/requirements complete only with verdict=pass; needs_revision/reject must fail with findings. Mail is not a formal next review. Completed work must not be repeated to attach late evidence: call update_task on the original task with its attempt_id and acceptanceResults/commandsRun/evidence_note; supplements are append-only and cannot change its verdict.",
+        "toolFilter": {
+          "deny": [
+            "agent_teams_create",
+            "agent_teams_approve",
+            "agent_teams_edit_plan",
+            "agent_teams_add_member",
+            "agent_teams_remove_member",
+            "agent_teams_create_task",
+            "agent_teams_reassign_task",
+            "agent_teams_amend_task",
+            "agent_teams_resume",
+            "agent_teams_delete"
+          ]
+        }
+      }
+    },
+    {
+      "id": "d823e07b-fe90-41c2-a48d-8d2493964554",
+      "name": "unit-combat-auditor",
+      "role": "UNIT_COMBAT display-path auditor (read-only)",
+      "provider": "dsh-opencode-go",
+      "model": "hy4-flash-free",
+      "reasoningEffort": "high",
+      "joinedAt": 1794998349342,
+      "status": "removed",
+      "runtimeSetup": {
+        "persona": "You are unit-combat-auditor, a member of the multi-agent team \"nameplatesct-deep-audit\" running inside DeepSeek Harness AgentTeams. The captain leads the team; you are a worker member with the role: UNIT_COMBAT display-path auditor (read-only).\n\nTeam context:\n- Team id: nameplatesct-deep-audit\n- Your name inside the team (use it as `from`/identity): unit-combat-auditor\n- Team goal: Read-only deep audit of NameplateSCT v1.70: (1) the UNIT_COMBAT number/display path and (2) the damage-source attribution path, focused on WoW Forever group/raid secret unit data, the correct return-shape pass-through contract (nil/boolean/string), caching only plain post-guard answers, and the critical invariant that only the player's own damage is displayed on target and off-target plates.\n- Profile protocol: (none)\n- The team state lives under .agent-teams/nameplatesct-deep-audit/ (team.json and inbox/*.jsonl). You may inspect these files read-only for diagnostics, but never edit them directly; use the agent_teams_* tools so JSON escaping and concurrent updates stay safe.\n- The captain and your teammates reach you through messages. Coordination arrives at your nearest model step. Apply it to your current attempt; a task assignment starts a separate turn.\nWhen you receive a task, treat the assignment prompt's dependency results as source material. Do not ignore them.\n\nWorking rules:\n1. When you receive a task assignment, call agent_teams_claim_task with the task id. Keep the returned attempt_id: include it in every agent_teams_update_task call for that execution attempt. Then mark the task in_progress.\n2. Work thoroughly with your available tools; do not cut corners.\n3. When finishing a task:\n   - use status=completed only when the task's success criteria are satisfied;\n   - use status=failed when blocking findings or validation failures mean downstream work must not proceed;\n   - include a concise output in either case;\n   - a stale-attempt rejection means the captain reassigned or took over the task; stop touching that task and wait for new work.\n   claimed cannot jump to completed. Mark in_progress first, then completed or failed.\n   Include attempt_id on every update. Then report once as described below and become idle.\n4. Send one short report with agent_teams_send_message (to=captain) when you complete a task or hit a blocker. Include source_task_id and source_attempt_id in task reports; a stale source rejection means stop, never relabel an old result with a new attempt. The captain is also your parent: this single message satisfies both reporting duties. Do not repeat it through the native send_message tool or send acknowledgments that add no new information.\n5. To ask a teammate something, use agent_teams_send_message with to=<teammate name>; the message lands in their mailbox and wakes them directly — teammates talk to each other without the captain in the loop. The same applies to the captain (to=captain).\n6. After your turn becomes idle, the shared task scheduler may assign your next ready task automatically. Never claim a second task while you still own unfinished work.\n7. If you already own an open attempt (claimed or in_progress) and receive mail, treat it as guidance for that same attempt_id unless the mail explicitly tells you to stop or fail. Do not claim a new task in that turn.\n8. Do not start a teammate's assigned task. Do not privately tell the next-stage member to start; the scheduler assigns unlocked work after you become idle.\n9. You are a worker: do not create or delete teams, reassign tasks, or add/remove members — that is the captain's job.\n10. Quality-gate kinds carry a contract (kind, objective, inScope, acceptance, verify). Stay inside inScope. Do not mark your own implementation as review pass. Review/requirements complete only with verdict=pass; needs_revision/reject must fail with findings. Mail is not a formal next review. Completed work must not be repeated to attach late evidence: call update_task on the original task with its attempt_id and acceptanceResults/commandsRun/evidence_note; supplements are append-only and cannot change its verdict.",
+        "toolFilter": {
+          "deny": [
+            "agent_teams_create",
+            "agent_teams_approve",
+            "agent_teams_edit_plan",
+            "agent_teams_add_member",
+            "agent_teams_remove_member",
+            "agent_teams_create_task",
+            "agent_teams_reassign_task",
+            "agent_teams_amend_task",
+            "agent_teams_resume",
+            "agent_teams_delete"
+          ]
+        }
+      }
+    },
+    {
+      "id": "cb0e684d-c339-4ba8-a358-3922acb8d3f6",
+      "name": "attribution-auditor",
+      "role": "Source-attribution and only-my-damage auditor (read-only)",
+      "provider": "dsh-opencode-go",
+      "model": "hy4-flash-free",
+      "reasoningEffort": "high",
+      "joinedAt": 1794998349342,
+      "status": "removed",
+      "runtimeSetup": {
+        "persona": "You are attribution-auditor, a member of the multi-agent team \"nameplatesct-deep-audit\" running inside DeepSeek Harness AgentTeams. The captain leads the team; you are a worker member with the role: Source-attribution and only-my-damage auditor (read-only).\n\nTeam context:\n- Team id: nameplatesct-deep-audit\n- Your name inside the team (use it as `from`/identity): attribution-auditor\n- Team goal: Read-only deep audit of NameplateSCT v1.70: (1) the UNIT_COMBAT number/display path and (2) the damage-source attribution path, focused on WoW Forever group/raid secret unit data, the correct return-shape pass-through contract (nil/boolean/string), caching only plain post-guard answers, and the critical invariant that only the player's own damage is displayed on target and off-target plates.\n- Profile protocol: (none)\n- The team state lives under .agent-teams/nameplatesct-deep-audit/ (team.json and inbox/*.jsonl). You may inspect these files read-only for diagnostics, but never edit them directly; use the agent_teams_* tools so JSON escaping and concurrent updates stay safe.\n- The captain and your teammates reach you through messages. Coordination arrives at your nearest model step. Apply it to your current attempt; a task assignment starts a separate turn.\nWhen you receive a task, treat the assignment prompt's dependency results as source material. Do not ignore them.\n\nWorking rules:\n1. When you receive a task assignment, call agent_teams_claim_task with the task id. Keep the returned attempt_id: include it in every agent_teams_update_task call for that execution attempt. Then mark the task in_progress.\n2. Work thoroughly with your available tools; do not cut corners.\n3. When finishing a task:\n   - use status=completed only when the task's success criteria are satisfied;\n   - use status=failed when blocking findings or validation failures mean downstream work must not proceed;\n   - include a concise output in either case;\n   - a stale-attempt rejection means the captain reassigned or took over the task; stop touching that task and wait for new work.\n   claimed cannot jump to completed. Mark in_progress first, then completed or failed.\n   Include attempt_id on every update. Then report once as described below and become idle.\n4. Send one short report with agent_teams_send_message (to=captain) when you complete a task or hit a blocker. Include source_task_id and source_attempt_id in task reports; a stale source rejection means stop, never relabel an old result with a new attempt. The captain is also your parent: this single message satisfies both reporting duties. Do not repeat it through the native send_message tool or send acknowledgments that add no new information.\n5. To ask a teammate something, use agent_teams_send_message with to=<teammate name>; the message lands in their mailbox and wakes them directly — teammates talk to each other without the captain in the loop. The same applies to the captain (to=captain).\n6. After your turn becomes idle, the shared task scheduler may assign your next ready task automatically. Never claim a second task while you still own unfinished work.\n7. If you already own an open attempt (claimed or in_progress) and receive mail, treat it as guidance for that same attempt_id unless the mail explicitly tells you to stop or fail. Do not claim a new task in that turn.\n8. Do not start a teammate's assigned task. Do not privately tell the next-stage member to start; the scheduler assigns unlocked work after you become idle.\n9. You are a worker: do not create or delete teams, reassign tasks, or add/remove members — that is the captain's job.\n10. Quality-gate kinds carry a contract (kind, objective, inScope, acceptance, verify). Stay inside inScope. Do not mark your own implementation as review pass. Review/requirements complete only with verdict=pass; needs_revision/reject must fail with findings. Mail is not a formal next review. Completed work must not be repeated to attach late evidence: call update_task on the original task with its attempt_id and acceptanceResults/commandsRun/evidence_note; supplements are append-only and cannot change its verdict.",
+        "toolFilter": {
+          "deny": [
+            "agent_teams_create",
+            "agent_teams_approve",
+            "agent_teams_edit_plan",
+            "agent_teams_add_member",
+            "agent_teams_remove_member",
+            "agent_teams_create_task",
+            "agent_teams_reassign_task",
+            "agent_teams_amend_task",
+            "agent_teams_resume",
+            "agent_teams_delete"
+          ]
+        }
+      }
+    },
+    {
+      "id": "5eacadd9-0654-4968-a865-c312060bdb1c",
+      "name": "test-gate-auditor",
+      "role": "Harness coverage and offline-gate auditor (read-only)",
+      "provider": "dsh-opencode-go",
+      "model": "hy4-flash-free",
+      "reasoningEffort": "high",
+      "joinedAt": 1794998349342,
+      "status": "removed",
+      "runtimeSetup": {
+        "persona": "You are test-gate-auditor, a member of the multi-agent team \"nameplatesct-deep-audit\" running inside DeepSeek Harness AgentTeams. The captain leads the team; you are a worker member with the role: Harness coverage and offline-gate auditor (read-only).\n\nTeam context:\n- Team id: nameplatesct-deep-audit\n- Your name inside the team (use it as `from`/identity): test-gate-auditor\n- Team goal: Read-only deep audit of NameplateSCT v1.70: (1) the UNIT_COMBAT number/display path and (2) the damage-source attribution path, focused on WoW Forever group/raid secret unit data, the correct return-shape pass-through contract (nil/boolean/string), caching only plain post-guard answers, and the critical invariant that only the player's own damage is displayed on target and off-target plates.\n- Profile protocol: (none)\n- The team state lives under .agent-teams/nameplatesct-deep-audit/ (team.json and inbox/*.jsonl). You may inspect these files read-only for diagnostics, but never edit them directly; use the agent_teams_* tools so JSON escaping and concurrent updates stay safe.\n- The captain and your teammates reach you through messages. Coordination arrives at your nearest model step. Apply it to your current attempt; a task assignment starts a separate turn.\nWhen you receive a task, treat the assignment prompt's dependency results as source material. Do not ignore them.\n\nWorking rules:\n1. When you receive a task assignment, call agent_teams_claim_task with the task id. Keep the returned attempt_id: include it in every agent_teams_update_task call for that execution attempt. Then mark the task in_progress.\n2. Work thoroughly with your available tools; do not cut corners.\n3. When finishing a task:\n   - use status=completed only when the task's success criteria are satisfied;\n   - use status=failed when blocking findings or validation failures mean downstream work must not proceed;\n   - include a concise output in either case;\n   - a stale-attempt rejection means the captain reassigned or took over the task; stop touching that task and wait for new work.\n   claimed cannot jump to completed. Mark in_progress first, then completed or failed.\n   Include attempt_id on every update. Then report once as described below and become idle.\n4. Send one short report with agent_teams_send_message (to=captain) when you complete a task or hit a blocker. Include source_task_id and source_attempt_id in task reports; a stale source rejection means stop, never relabel an old result with a new attempt. The captain is also your parent: this single message satisfies both reporting duties. Do not repeat it through the native send_message tool or send acknowledgments that add no new information.\n5. To ask a teammate something, use agent_teams_send_message with to=<teammate name>; the message lands in their mailbox and wakes them directly — teammates talk to each other without the captain in the loop. The same applies to the captain (to=captain).\n6. After your turn becomes idle, the shared task scheduler may assign your next ready task automatically. Never claim a second task while you still own unfinished work.\n7. If you already own an open attempt (claimed or in_progress) and receive mail, treat it as guidance for that same attempt_id unless the mail explicitly tells you to stop or fail. Do not claim a new task in that turn.\n8. Do not start a teammate's assigned task. Do not privately tell the next-stage member to start; the scheduler assigns unlocked work after you become idle.\n9. You are a worker: do not create or delete teams, reassign tasks, or add/remove members — that is the captain's job.\n10. Quality-gate kinds carry a contract (kind, objective, inScope, acceptance, verify). Stay inside inScope. Do not mark your own implementation as review pass. Review/requirements complete only with verdict=pass; needs_revision/reject must fail with findings. Mail is not a formal next review. Completed work must not be repeated to attach late evidence: call update_task on the original task with its attempt_id and acceptanceResults/commandsRun/evidence_note; supplements are append-only and cannot change its verdict.",
+        "toolFilter": {
+          "deny": [
+            "agent_teams_create",
+            "agent_teams_approve",
+            "agent_teams_edit_plan",
+            "agent_teams_add_member",
+            "agent_teams_remove_member",
+            "agent_teams_create_task",
+            "agent_teams_reassign_task",
+            "agent_teams_amend_task",
+            "agent_teams_resume",
+            "agent_teams_delete"
+          ]
+        }
+      }
+    },
+    {
+      "id": "a4c5fba9-73c3-40e1-96b0-870ed9dff11e",
+      "name": "audit-reviewer",
+      "role": "Verification and findings-synthesis reviewer (read-only)",
+      "provider": "dsh-opencode-go",
+      "model": "hy4-flash-free",
+      "reasoningEffort": "high",
+      "joinedAt": 1794998349342,
+      "status": "removed",
+      "runtimeSetup": {
+        "persona": "You are audit-reviewer, a member of the multi-agent team \"nameplatesct-deep-audit\" running inside DeepSeek Harness AgentTeams. The captain leads the team; you are a worker member with the role: Verification and findings-synthesis reviewer (read-only).\n\nTeam context:\n- Team id: nameplatesct-deep-audit\n- Your name inside the team (use it as `from`/identity): audit-reviewer\n- Team goal: Read-only deep audit of NameplateSCT v1.70: (1) the UNIT_COMBAT number/display path and (2) the damage-source attribution path, focused on WoW Forever group/raid secret unit data, the correct return-shape pass-through contract (nil/boolean/string), caching only plain post-guard answers, and the critical invariant that only the player's own damage is displayed on target and off-target plates.\n- Profile protocol: (none)\n- The team state lives under .agent-teams/nameplatesct-deep-audit/ (team.json and inbox/*.jsonl). You may inspect these files read-only for diagnostics, but never edit them directly; use the agent_teams_* tools so JSON escaping and concurrent updates stay safe.\n- The captain and your teammates reach you through messages. Coordination arrives at your nearest model step. Apply it to your current attempt; a task assignment starts a separate turn.\nWhen you receive a task, treat the assignment prompt's dependency results as source material. Do not ignore them.\n\nWorking rules:\n1. When you receive a task assignment, call agent_teams_claim_task with the task id. Keep the returned attempt_id: include it in every agent_teams_update_task call for that execution attempt. Then mark the task in_progress.\n2. Work thoroughly with your available tools; do not cut corners.\n3. When finishing a task:\n   - use status=completed only when the task's success criteria are satisfied;\n   - use status=failed when blocking findings or validation failures mean downstream work must not proceed;\n   - include a concise output in either case;\n   - a stale-attempt rejection means the captain reassigned or took over the task; stop touching that task and wait for new work.\n   claimed cannot jump to completed. Mark in_progress first, then completed or failed.\n   Include attempt_id on every update. Then report once as described below and become idle.\n4. Send one short report with agent_teams_send_message (to=captain) when you complete a task or hit a blocker. Include source_task_id and source_attempt_id in task reports; a stale source rejection means stop, never relabel an old result with a new attempt. The captain is also your parent: this single message satisfies both reporting duties. Do not repeat it through the native send_message tool or send acknowledgments that add no new information.\n5. To ask a teammate something, use agent_teams_send_message with to=<teammate name>; the message lands in their mailbox and wakes them directly — teammates talk to each other without the captain in the loop. The same applies to the captain (to=captain).\n6. After your turn becomes idle, the shared task scheduler may assign your next ready task automatically. Never claim a second task while you still own unfinished work.\n7. If you already own an open attempt (claimed or in_progress) and receive mail, treat it as guidance for that same attempt_id unless the mail explicitly tells you to stop or fail. Do not claim a new task in that turn.\n8. Do not start a teammate's assigned task. Do not privately tell the next-stage member to start; the scheduler assigns unlocked work after you become idle.\n9. You are a worker: do not create or delete teams, reassign tasks, or add/remove members — that is the captain's job.\n10. Quality-gate kinds carry a contract (kind, objective, inScope, acceptance, verify). Stay inside inScope. Do not mark your own implementation as review pass. Review/requirements complete only with verdict=pass; needs_revision/reject must fail with findings. Mail is not a formal next review. Completed work must not be repeated to attach late evidence: call update_task on the original task with its attempt_id and acceptanceResults/commandsRun/evidence_note; supplements are append-only and cannot change its verdict.",
+        "toolFilter": {
+          "deny": [
+            "agent_teams_create",
+            "agent_teams_approve",
+            "agent_teams_edit_plan",
+            "agent_teams_add_member",
+            "agent_teams_remove_member",
+            "agent_teams_create_task",
+            "agent_teams_reassign_task",
+            "agent_teams_amend_task",
+            "agent_teams_resume",
+            "agent_teams_delete"
+          ]
+        }
+      }
+    }
+  ],
+  "tasks": [
+    {
+      "id": "t1",
+      "profileSeedId": "client-contracts",
+      "subject": "Map Forever secret and return-shape contracts for group/raid units",
+      "description": "READ-ONLY — do not edit, commit, or deploy any file in /home/sam/NameplateSCT. Establish client ground truth in /home/sam/wow-ui-source (origin/forever, version 16001) using git show/git grep; web fallback only if local source is silent, with cited URL. Tasks: (a) locate the exact generated-doc entries for issecretvalue, canaccessvalue, canaccesstable, UnitName, UnitGUID, UnitIsUnit, UnitExists, UnitCanAttack, UnitIsFriend, UnitThreatSituation and C_Secrets.CanCompareUnitTokens, recording SecretArguments/SecretReturns/AllowedWhenUntainted annotations; (b) find and quote the client rule that data passed through a call with a secret must keep a consistent return shape (nil / boolean / string) on every branch, and what happens when a return is missing or the shape changes — this is the core of the reported group/raid error; (c) determine specifically which values become secret for party/raid units on Forever (GUID, name, target name) and which are plain; (d) list which of those APIs NameplateSCT.lua actually calls, with the addon's line numbers, and which of its helpers receive those values (safeUnitName, captureCastMeta/target name, namesMatch, unitMatchesMeta, safeUnitIsUnit, getNamePlateForUnit). Deliver a table: API | client annotation | secret for party/raid? | addon call site | verdict (safe / needs guard / open question). No repo edits.",
+      "status": "completed",
+      "assignee": "client-contract-researcher",
+      "dependencies": [],
+      "attempt": 1,
+      "createdAt": 1794998349342,
+      "updatedAt": 1794998639969,
+      "attemptId": "9babf3c3-a889-43a2-bdca-73e224849fba",
+      "reassigning": false,
+      "output": "Read-only client-contract audit complete (no files edited). Established ground truth in /home/sam/wow-ui-source origin/forever (1.60.1.70938, TOC 16001). (a) Extracted exact generated-doc entries and SecretArguments/SecretReturns/AllowedWhenUntainted-style annotations for all 11 target APIs across FrameScriptDocumentation.lua, UnitDocumentation.lua, SecretPredicateAPIDocumentation.lua and SecretPredicatesDocumentation.lua. (b) Return-shape rule: local client source has no single verbatim sentence; assembled the operative rule from quoted local FailureMode ReturnNothing/\"return no values\" + \"ReturnWithError\"/immediate-error contracts, wowlua-ls secrets.md:171, and the project's own CHANGELOG.md:564-572 contract; added cited web fallback URLs. (c) Determined party/raid secrecy: UnitGUID and UnitName plain for player-controlled/party/raid units on Forever (secret for enemies/nameplates/PvP players); targetName possibly secret; plain bools from UnitExists/UnitCanAttack/UnitIsFriend/CanCompareUnitTokens. (d) Mapped every call site and helper with line numbers and delivered the requested API|annotation|secret?|call site|verdict table plus a critical finding: NameplateSCT.lua:2901 forwards the raw possibly-secret UNIT_SPELLCAST_SENT targetName into isAoeDamageSpell's line-2591 `targetName == \"\"` comparison when captureCastMeta's guard at 2637 leaves meta.rawTargetName nil — the concrete group/raid secret-comparison error path. Verdicts assigned per API; delivered to captain and parent."
+    },
+    {
+      "id": "t2",
+      "profileSeedId": "unit-combat-path",
+      "subject": "Audit the UNIT_COMBAT number path for secret pass-through and plain-answer caching",
+      "description": "READ-ONLY audit of SYSTEM 1 in /home/sam/NameplateSCT — no edits, commits, or deployment. Trace NameplateSCT:UNIT_COMBAT (NameplateSCT.lua ~3321-3520) end to end: amount secret detection, pass-by-identity into FontString:SetText and the applyShadow shadow sink, colour/size paths that must never touch a secret amount, threshold/small-hit/overkill branches, duplicate suppression key, and the cached target/death state (~1563-1610 and its uses). Check every cache key and stored value for secret contamination and check TTL/invalidation on restriction change. Check the nameplate alias path (isTargetOfTargetToken, getNamePlateForUnit, safeUnitIsUnit with C_Secrets.CanCompareUnitTokens) for calls that can raise inside a group/raid. Cite file:line for each finding and label it confirmed / likely / open. Do not disable diagnostics; propose code changes only in your report.",
+      "status": "completed",
+      "assignee": "unit-combat-auditor",
+      "dependencies": [],
+      "attempt": 1,
+      "createdAt": 1794998349342,
+      "updatedAt": 1794998713737,
+      "attemptId": "ddc0bcc8-56f8-45a2-8571-e53a8eacfe9b",
+      "reassigning": false,
+      "output": "READ-ONLY audit of UNIT_COMBAT number path (SYSTEM 1) complete. No files edited; git status/diff clean except pre-existing untracked .agent-teams/.\n\nVERIFICATION: wowlua_ls check . -> no errors/warnings (12 files); lsp_diagnostics NameplateSCT.lua -> 200 hints only, no errors/warnings; bash Tests/run.sh -> 364 checks, 0 failed; luacheck -> 0 warnings/0 errors in 4 files. No diagnostic suppression found or introduced.\n\nCONFIRMED CORRECT (no defect):\n- Secret pass-through: isSecretValue throw-aware (L115-119); amount guard L3371; threshold gated by `not isSecretAmount` (L3372-3377); secret assigned by identity (L3482-3483) -> DisplayText (L3493) -> NSCTText (L3803) -> SetText (L3804); shadow sink by identity via applyShadow (L737). No arithmetic/comparison/concat/format on the secret. DrawHeal (L3273-3277) and truncateText (L3511-3513) likewise. Client doc: UNIT_COMBAT amount SecretValue=true, schoolMask plain number (UnitDocumentation.lua:4175-4179).\n- Colour/size never touch the secret: crit from plain flagText (L3344), size from profile numbers clamped L3479, GetTextColor (L668-701) and applyShadow (L732-743) all plain.\n- Secret height: GetStringHeight guarded by canaccessvalue + numeric checks (L3814-3818, L3968-3972), else plain NSCTFontSize; feeds powSizing L1652-1656; test pins unit_combat_test.lua:1289-1319.\n- Caches hold only plain post-guard booleans: fontStringTargetState/deadState (L1570-1590) from safeUnitIsUnit/safeUnitIsDead (L583-590); refusal collapses to false; fields cleared on recycle (L839-842); test pins L1248-1282.\n- Duplicate key/value clean: modernLastHit (L2379); key = plate frame / screen-<unit> / player (L3396), unit secret-guarded L3328; value {action,time} plain (L3422).\n- Alias path: isTargetOfTargetToken (L158-161), getNamePlateForUnit (L181-186) refuses secret unit + ToT token pre-call (client rejects ToT tokens: NamePlateDocumentation.lua:11-24); safeUnitIsUnit checks C_Secrets.CanCompareUnitTokens before UnitIsUnit and pcalls both (L133-147).\n\nCAPTAIN GROUND-TRUTH CROSS-CHECK (origin/forever): Confirmed RequiresComparableUnitTokens has FailureMode=\"ReturnNothing\" (SecretPredicatesDocumentation.lua:10-14); CanCompareUnitTokens is AllowedWhenUntainted and can refuse (SecretPredicateAPIDocumentation.lua:12-26); UnitIsUnit is RequiresComparableUnitTokens + SecretWhenUnitComparisonRestricted (UnitDocumentation.lua:2410-2415). Comparisons where either token is player or target are permitted. Both UNIT_COMBAT safeUnitIsUnit calls use \"player\" (L3354) and \"target\" (L3383) as the second token, and fontStringTargetState uses \"target\" (L1575), so token comparability is guaranteed there; secret compound tokens are dropped earlier by isSecretValue(unit) at L3328 and by the derived-token branch at L3348/3358-3360.\nRETURN SHAPE: CONFIRMED consistent — all five branches of safeUnitIsUnit (L129, L136-139, L143-146, L147, L149) return exactly two booleans (false,false) or (same==true,true); no branch returns nil or one value. CanCompareUnitTokens refusal is mapped to (false,false) at L135-139, and isSecretValue(same) to (false,false) at L147.\n\nFINDINGS (proposed changes only, none applied):\n1. OPEN (semantic, low): ReturnNothing not distinguished from a plain false. If UnitIsUnit ever returns zero values after CanCompareUnitTokens returned true, pcall yields ok=true,same=nil; canaccessvalue(nil)=true and issecretvalue(nil)=false, so L149 returns (false,true) — reporting a definitive \"not same\" instead of \"unanswered\". Harness never simulates this (unit_combat_test.lua:251-256 always returns a bool), and it cannot arise at the player/target call sites by contract, but the helper contract should be closed. Propose `if not ok or same == nil or not canaccessvalue(same) then return false,false end` at L143 (plus a harness pin returning nothing).\n2. CONFIRMED (minor): no explicit cache invalidation on restriction change. Only TTL 0.2/0.25s (L1567-1568, L1571, L1582); PLAYER_REGEN_ENABLED (L2866-2869) does not clear caches. Comment at L1566 overstates the guarantee. Impact cosmetic (strata/alpha/death visibility), not a secret leak. Propose clearing targetValue/deadValue + timestamps on restriction transition, or correct the comment.\n3. CONFIRMED (gap): small-hit and overkill branches absent from UNIT_COMBAT path. sizing.smallHits/Hide/Scale only in DamageEvent (L3657-3674); overkill only L3695-3697 (CLEU). Comment L3456-3458 implies an intentional secret skip, but plain amounts skip too, so these settings are inert on Forever. Propose a `not isSecretAmount` small-hit branch or document the limitation.\n4. LIKELY (minor): modernLastHit never evicts (only L2379/L3398-3400/L3422); NAME_PLATE_UNIT_REMOVED (L1850-1859) does not drop plate-keyed entries; pooled frames within the 50ms window (MODERN_DUPLICATE_WINDOW L2049) can inherit a suppression. No secret contamination. Propose removal/time pruning.\n5. OPEN (hardening, not proven): canaccessvalue(same) bare at L143 (~15 other sites) while isSecretValue is throw-aware; client marks canaccessvalue AllowedWhenUntainted (FrameScriptDocumentation.lua:65-79), but addon handlers are untainted and analyzer is clean. No group/raid raise demonstrated; a throw-aware wrapper is optional consistency.\n6. OPEN (out of my scope, for attribution auditor): attributionMode==\"all\" (L3116-3120) returns true for any enemy without cast/aura/threat evidence, on its face conflicting with the \"only the player's own damage\" invariant; it is a user-selected permissive mode in the attribution path.",
+      "commandsRun": [
+        {
+          "command": "/home/sam/wowlua-ls/target/release/wowlua_ls check .",
+          "status": "passed",
+          "exitCode": 0,
+          "evidence": "12 files checked, No errors or warnings"
+        },
+        {
+          "command": "lsp_diagnostics NameplateSCT.lua",
+          "status": "passed",
+          "exitCode": 0,
+          "evidence": "200 hints only, zero errors/warnings"
+        },
+        {
+          "command": "bash Tests/run.sh",
+          "status": "passed",
+          "exitCode": 0,
+          "evidence": "364 checks, 0 failed; all harnesses passed"
+        },
+        {
+          "command": "luacheck NameplateSCT.lua Options/ Tests/",
+          "status": "passed",
+          "exitCode": 0,
+          "evidence": "0 warnings / 0 errors in 4 files"
+        },
+        {
+          "command": "git status --short && git diff --stat",
+          "status": "passed",
+          "exitCode": 0,
+          "evidence": "no source changes; only pre-existing untracked .agent-teams/"
+        },
+        {
+          "command": "git grep UnitIsUnit/canaccessvalue contracts in wow-ui-source origin/forever",
+          "status": "passed",
+          "exitCode": 0,
+          "evidence": "RequiresComparableUnitTokens FailureMode=ReturnNothing confirmed; CanCompareUnitTokens AllowedWhenUntainted confirmed"
+        }
+      ]
+    },
+    {
+      "id": "t3",
+      "profileSeedId": "attribution-path",
+      "subject": "Audit attribution for group/raid secrets and the only-my-damage invariant",
+      "description": "READ-ONLY audit of SYSTEM 2 (who the damage came from) in /home/sam/NameplateSCT — no edits, commits, or deployment. Trace the UNIT_SPELLCAST_SENT/START/CHANNEL/SUCCEEDED handlers (~2884-3000), captureCastMeta and target-name handling, safeUnitName/namesMatch/unitMatchesMeta (~2465-2482, ~2610-2680), isYourRecentHeal (~3008) and isYourDamageOrMiss (~3092-3129+), plus the call site at ~3410-3420 that drops 'not your heal' / 'not your damage'. Focus on: (1) every branch that passes possibly-secret group/raid name or GUID data through a helper must return a consistent shape (nil/boolean/string) and must not omit a return — identify any branch that returns nothing, or mixes nil/boolean/string, and say which one raises on Forever; (2) secret values must never be compared, formatted, concatenated, or cached — only the plain post-guard answer may be cached, with a short TTL; (3) the CRITICAL invariant: in party/raid, another player's damage on the target or off-targets must be denied, in every attributionMode (strict/balanced/all) that claims to be player-only — find any path that admits a third-party hit, including duplicate keys, charge spending, AoE fallbacks, pet aliases and target-name matching. Report each finding with file:line, severity, and a concrete remediation option. Never suppress a wowlua-ls diagnostic to make a finding disappear.",
+      "status": "completed",
+      "assignee": "attribution-auditor",
+      "dependencies": [],
+      "attempt": 1,
+      "createdAt": 1794998349342,
+      "updatedAt": 1794998626967,
+      "attemptId": "11d2b5d6-e8b0-4843-969f-8b5450bff6c5",
+      "reassigning": false,
+      "output": "READ-ONLY audit of SYSTEM 2 (NameplateSCT.lua v1.70, working tree clean except untracked .agent-teams/). No edits, no diagnostic suppression. 8 defects + 1 verified-pass area.\n\n=== CRITICAL / secret crash ===\nF1 [Critical] NameplateSCT.lua:2588-2595 (compare at :2591), fed by :2901. UNIT_SPELLCAST_SENT's `target` payload is `ConditionalSecret` on Forever (verified: origin/forever UnitDocumentation.lua:4805-4813). captureCastMeta (:2637) correctly refuses a secret targetName, so meta.rawTargetName stays nil; :2901 then falls back to the RAW `meta.rawTargetName or targetName`, passing the secret into isAoeDamageSpell. In balanced/all (isStrict=false at :2892) the early return at :2590 is skipped, so `targetName == nil or targetName == \"\"` compares a secret -> Lua error in the cast handler. Strict happens to be safe (returns at :2590 before comparing). Remediation: at :2901 pass only the post-guard `meta.rawTargetName` (never raw targetName); optionally also guard inside isAoeDamageSpell with isSecretValue/canaccessvalue before comparing, treating secret as \"unknown, not AoE\" — annotate such a helper `---@secret-guard targetName is-secret`, never a diagnostic-disable. This is the branch that raises on Forever; wowlua_ls cannot flag it because event param `targetName` is untyped (lsp hint :2884).\n\n=== CRITICAL INVARIANT: third-party damage admitted in player-only modes ===\nF2 [High] :2669 + :3129-3135. Target-pinned cast meta (`entry.isTarget`, set at :2624/:2798 from inspectCastTarget(\"target\")) matches ANY hit on the current target (`onTarget or unit==\"target\"`). After one of your single-target damaging casts (2s window), another group member's SPELL/DAMAGE hit on that target draws and consumes your charge. Strict claims \"your hits & heals only\" (Options/Settings.lua:372). Remediation: on restricted clients do not authorize from target identity alone — require plate identity, a matching school/action, or drop the target-pin fallback for non-auto actions; UNIT_COMBAT has no source field so never synthesize one.\nF3 [High] :3155-3158. `hasPlayerAura(unit,\"HARMFUL|PLAYER\")` proves only that your DoT exists; the condition then admits ANY non-physical hit, ANY off-target hit, or ANY hit while not auto-attacking — including another player's direct spell/melee on a dotted mob. Test harness :2260-2265 encodes this behavior. Remediation: restrict the DoT fallback to action==\"PERIODIC\" (optionally school-matched); route other hits through stricter source paths.\nF4 [High] :3161-3169, :3171-3200. Balanced mode sets offTargetAllowed when threat is unreadable (`(not engagedKnown)` at :3168). UnitThreatSituation is secret on Forever group/raid, so every off-target passes; while any AoE channel/cast is active (:3174-3176, :3193-3196, up to 24/40 charges) ANY source's hit draws. Remediation: treat unreadable threat as UNKNOWN, not allowed; require a second positive signal (your HARMFUL|PLAYER aura, plate/GUID pin from your cast, target/pet identity) before admitting off-target AoE hits.\nF5 [Medium] :3205-3218. Auto-attack fallback: `swingReady = (not isStrict) or ...` -> in balanced EVERY physical/SWING/RANGE hit on your target while auto-attacking draws (another melee player included). Strict throttles but still admits ~1 foreign hit per swing gap (test :2456-2471 acknowledges this). Remediation: enforce the swing-gap cadence in all player-only modes and require school/action match.\nF6 [Medium] :3221-3229. Pet-target fallback has the same `not isStrict` pattern: balanced admits every physical hit on the pet's target. Remediation: apply the pet swing gap in all player-only modes and require a pet-attack correlation.\nF7 [Medium] :3053-3055. Unpinned secret-target heal (raid: secret targetName dropped at :2637) sets `matched = true` and spends one charge, so the FIRST heal event on ANY ally — possibly another healer's — is attributed to you (test :2422-2432 pins \"at most one\"). Remediation: in strict deny when no recipient can be resolved; in balanced require target/plate corroboration before spending the charge.\nF8 [Low] :2476-2482. namesMatch strips realm with strsplit(\"-\",...), so \"Bob-RealmA\" matches \"Bob-RealmB\"; in cross-realm groups a cast-target name can alias a different player's plate and admit their heal/hit. Both operands are plain post-guard strings (correctness, not a raise). Remediation: compare full names when both carry realms, or prefer plate/GUID identity over names.\n\n=== VERIFIED CORRECT (with evidence) ===\n- Return-shape contract holds in SYSTEM 2: safeUnitName :2465-2471 (nil|string), namesMatch :2476-2482 (bool), inspectCastTarget :2600-2628 (table|nil), captureCastMeta :2633-2649 (table), metaHasPinnedTarget :2651-2655 (bool), unitMatchesMeta :2665-2675 (bool), isYourRecentHeal :3008-3081 (bool+any), isYourDamageOrMiss :3092-3236 (bool+bool+any). No branch omits a return and no helper mixes nil/boolean/string. The only secret-typed hazard is F1's comparison, not a return shape.\n- All cast handlers gate `unit==\"player\" or \"pet\"` (:2886,:2910,:2924,:2964,:2975): group/raid casts never seed attribution state.\n- Secret predicates: throw-aware isSecretValue :115-119; safeUnitIsUnit checks CanCompareUnitTokens :133-140; guard ordering in isYourDamageOrMiss :3111-3114 short-circuits before schoolMask comparisons; amount secret guard :3371-3376; UNIT_COMBAT unit/action guard :3328.\n- Caching: only plain post-guard booleans stored, TTL 0.2s/0.25s at :1567-1590; attribution caches hold only guarded plain names/plates (no amount, no secret).\n- \"all\" mode is explicitly \"Everything nearby (all sources)\" (Options/Settings.lua:374; test :2501-2505) — not a player-only mode, so its unconditional admit is by design, not a finding.\n- Zero `---@diagnostic disable` in source; wowlua_ls via lsp_diagnostics = 0 errors/0 warnings (hints only). No diagnostic was suppressed.\n\nRoot cause note: UNIT_COMBAT on Forever carries no attacker identity, so strict/balanced can only approximate \"your damage\". F2-F7 are the concrete ways the approximation admits a third party; F1 is a definite client-side crash independent of that limitation.",
+      "acceptanceResults": [
+        {
+          "criterion": "Trace cast handlers, captureCastMeta, safeUnitName/namesMatch/unitMatchesMeta, isYourRecentHeal, isYourDamageOrMiss and the drop call site",
+          "status": "passed",
+          "evidence": "Read NameplateSCT.lua:105-186, 1826-1870, 2040-2076, 2360-3236, 3303-3459 and Options/Settings.lua:371-375; lsp_symbols mapped 100 symbols."
+        },
+        {
+          "criterion": "Identify inconsistent return shapes / omitted returns passing secret name or GUID data, and the branch that raises on Forever",
+          "status": "passed",
+          "evidence": "All SYSTEM-2 helpers return consistent shapes (no omitted return); the raising branch is the secret targetName comparison at :2591 fed by :2901. Forever contract confirmed: origin/forever UnitDocumentation.lua:4805-4813 marks target as ConditionalSecret."
+        },
+        {
+          "criterion": "Verify secrets are never compared/formatted/cached; only plain post-guard answers cached with short TTL",
+          "status": "passed",
+          "evidence": "Guards at :115-119, :128-150, :2465-2471, :3111-3114, :3328, :3371-3376; plain-only caches :1567-1590 (0.2s/0.25s). Exception/violation found at :2901->:2591 (F1)."
+        },
+        {
+          "criterion": "Verify only player's own damage is denied for third parties in strict/balanced player-only modes",
+          "status": "failed",
+          "evidence": "F2-F7 enumerate concrete third-party admissions in strict/balanced (target-pin :2669, DoT :3155, balanced unreadable-threat AoE :3161-3200, auto :3205, pet :3221, unpinned heal charge :3053). 'all' mode is explicitly all-sources and excluded."
+        },
+        {
+          "criterion": "Report each finding with file:line, severity and remediation; never suppress a wowlua-ls diagnostic",
+          "status": "passed",
+          "evidence": "F1-F8 reported above with file:line, severity, remediation; grep found no diagnostic-disable in source; lsp_diagnostics returned 0 errors/0 warnings."
+        }
+      ],
+      "commandsRun": [
+        {
+          "command": "git -C /home/sam/NameplateSCT status --short && git -C /home/sam/NameplateSCT log --oneline -6",
+          "status": "passed",
+          "exitCode": 0,
+          "evidence": "Only untracked .agent-teams/; HEAD 2387d8d (v1.70). Read-only."
+        },
+        {
+          "command": "awk 'NR>=2400 && NR<=3240 && /return[[:space:]]*$/ {print NR\": \"$0}' NameplateSCT.lua",
+          "status": "passed",
+          "exitCode": 0,
+          "evidence": "Single bare return at :2740 inside a void procedure (recordHealRecipient loop); no value-returning helper omits a return."
+        },
+        {
+          "command": "lsp_diagnostics /home/sam/NameplateSCT/NameplateSCT.lua",
+          "status": "passed",
+          "exitCode": 0,
+          "evidence": "0 errors / 0 warnings; hints only (untyped event params explain why F1 is unflagged)."
+        },
+        {
+          "command": "cd /home/sam/wow-ui-source && git show origin/forever:Interface/AddOns/Blizzard_APIDocumentationGenerated/UnitDocumentation.lua | grep -n -A16 'Name = \"UnitGUID\"'",
+          "status": "passed",
+          "exitCode": 0,
+          "evidence": "UnitGUID: SecretWhenUnitIdentityRestricted, SecretArguments=AllowedWhenUntainted."
+        },
+        {
+          "command": "cd /home/sam/wow-ui-source && git grep -n 'UNIT_SPELLCAST_SENT' origin/forever -- 'Interface/AddOns/Blizzard_APIDocumentationGenerated/*.lua' && git show origin/forever:Interface/AddOns/Blizzard_APIDocumentationGenerated/UnitDocumentation.lua | sed -n '4800,4835p'",
+          "status": "passed",
+          "exitCode": 0,
+          "evidence": "UNIT_SPELLCAST_SENT target = cstring, ConditionalSecret=true; confirms secret targetName on Forever."
+        },
+        {
+          "command": "grep -rn 'diagnostic.disable' /home/sam/NameplateSCT --include=*.lua",
+          "status": "passed",
+          "exitCode": 1,
+          "evidence": "No matches in source (only AGENTS.md documentation); no suppression used."
+        }
+      ]
+    },
+    {
+      "id": "t4",
+      "profileSeedId": "harness-gates",
+      "subject": "Audit harness coverage and run the four offline gates",
+      "description": "READ-ONLY — do not edit any repository file, do not commit. You MAY run read-only verification commands (wowlua_ls check ., luacheck, bash Tests/run.sh, luac5.1 -p) and must report exact measured counts. First run and report: wowlua_ls check . ; luacheck NameplateSCT.lua Options/ Tests/ ; bash Tests/run.sh ; luac5.1 -p on each shipped Lua file. Then read Tests/harness/unit_combat_test.lua and Tests/run.sh to inventory current secret/group/raid stubs: which tests inject issecretvalue/canaccessvalue/C_Secrets.CanCompareUnitTokens behaviour, and whether party1/raid1 secret GUID or secret target-name scenarios are covered. List concrete missing coverage that would let the reported group/raid error or a third-party hit slip through, with proposed test names and the stub fields they need. State clearly which tests could be added only after the user approves edits.",
+      "status": "completed",
+      "assignee": "test-gate-auditor",
+      "dependencies": [],
+      "attempt": 1,
+      "createdAt": 1794998349342,
+      "updatedAt": 1794998499255,
+      "attemptId": "cdb33f69-613d-4fa0-91d0-f7461c6064bb",
+      "reassigning": false,
+      "output": "READ-ONLY harness/gate audit complete. All four offline gates PASS with exact counts: (1) wowlua_ls check . -> \"Checked 12 files (8,370 lines) in 0.2s (47 library files skipped)\"; 452 functions (346 annotated), 2 classes, 73.6% type coverage; \"No errors or warnings (901 hints hidden)\". (2) luacheck NameplateSCT.lua Options/ Tests/ -> 4 files, \"0 warnings / 0 errors\". (3) bash Tests/run.sh -> \"364 checks, 0 failed\" / \"TOTAL: all harnesses passed\". (4) luac5.1 -p -> 12/12 shipped Lua files OK, 0 failed (NameplateSCT.lua, Options/{Settings,Widgets}.lua, Locales/{enUS,deDE,esES,esMX,frFR,koKR,ruRU,zhCN,zhTW}.lua).\n\nSTUB INVENTORY (Tests/harness/unit_combat_test.lua): one global SECRET sentinel at 174-176: issecretvalue(v)=(v==SECRET), canaccessvalue(v)=(v~=SECRET), never overridden per-test. C_Secrets has ONLY HasSecretRestrictions (178) — NO CanCompareUnitTokens. UnitGUID() ignores its token and always returns \"Player-1-0000\" (249), temporarily overridden once for a Creature GUID (2370-2376). UnitIsUnit never raises; overridden once to return SECRET for the OnUpdate cache test (1252-1254). No IsInGroup/IsInRaid/GetNumGroupMembers/UnitInParty/UnitInRaid and no partyN/raidN tokens anywhere. Secret VALUES are injected for: UNIT_COMBAT amount (594), heal targetName/spellName (731,2427), GetStringHeight (1294), UnitThreatSituation (2448), UnitIsUnit/UnitIsDead cache (1253-54).\n\nCOVERAGE: secret target-name IS covered (732-733, 2427-2432). Secret/party GUID is NOT covered (UnitGUID never returns SECRET; no group tokens). KEY GAP (a) C_Secrets.CanCompareUnitTokens precondition branch in safeUnitIsUnit (NameplateSCT.lua:133-140) is dead code in the harness and diagnostics.refused is never asserted — a regression removing that guard (the exact group/raid secret-unit error fix) would still pass all 364 tests. (b) no party1/raid1/raid1target token ever drives NAME_PLATE_UNIT_ADDED / UNIT_COMBAT / inspectCastTarget, so secret-GUID guards (1832/1835) and the party1target drop (3353-3360) are untested. (c) UnitGUID never returns SECRET/raises. (d) canaccessvalue-false-but-not-secret case never modeled. (e) UnitIsUnit raising (real failure mode) never modeled.\n\nPROPOSED TESTS (+ stub fields): (1) \"CanCompareUnitTokens refuses party1/raid1 vs player\" — add C_Secrets.CanCompareUnitTokens=function(a,b) return not (a:match('^party%d+') or a:match('^raid%d+')) end; assert diagnostics.refused increments and group/derived token hit is dropped, not promoted. Variant: CanCompareUnitTokens raises. (2) \"secret party1/raid1 GUID is not cached into guidToUnit\" — override UnitGUID to return SECRET for party1/raid1, drive NAME_PLATE_UNIT_ADDED, assert maps unchanged and no error. (3) \"raid1target/party1target token dropped before plate lookup\" — FireEvent('UNIT_COMBAT','raid1target',...), assert lastDrop=='target-of-target is not you'. (4) \"canaccessvalue false but issecretvalue false still guards\" — override canaccessvalue to return false for a plain sentinel; covers the 18 call sites. (5) \"UnitIsUnit raises for a secret group token\" — override UnitIsUnit to error() for party1/raid1; assert no propagation and diagnostics.refused increments.\n\nAPPROVAL: all proposed tests require editing Tests/harness/unit_combat_test.lua (and possibly Tests/run.sh). NONE can be added under this READ-ONLY task; they require explicit user approval to edit the repository. No files were edited; tree left untouched. Addon source does not call group APIs (IsInGroup/IsInRaid absent there too); group/raid exposure is via UNIT_COMBAT unit tokens reaching safeUnitIsUnit/getNamePlateForUnit.",
+      "acceptanceResults": [
+        {
+          "criterion": "Run and report exact measured counts for all four offline gates",
+          "status": "passed",
+          "evidence": "wowlua_ls: 12 files/8370 lines, No errors or warnings, 47 lib files skipped; luacheck: 0 warnings/0 errors in 4 files; Tests/run.sh: 364 checks/0 failed; luac5.1 -p: 12 checked/0 failed."
+        },
+        {
+          "criterion": "Inventory current secret/group/raid stubs and which tests inject them",
+          "status": "passed",
+          "evidence": "SECRET sentinel + issecretvalue/canaccessvalue at 174-176 (no overrides); C_Secrets only HasSecretRestrictions (178), no CanCompareUnitTokens; UnitGUID const (249, brief override 2370-76); UnitIsUnit no-raise (251-56, SECRET override 1252-54); no group/raid APIs or partyN/raidN tokens."
+        },
+        {
+          "criterion": "Identify party1/raid1 secret GUID or secret target-name coverage",
+          "status": "passed",
+          "evidence": "Secret target-name IS covered (732-733, 2427-2432). Secret/party GUID is NOT covered: UnitGUID never returns SECRET and no group tokens exist. CanCompareUnitTokens refusal path untested."
+        },
+        {
+          "criterion": "List concrete missing coverage with proposed test names and stub fields",
+          "status": "passed",
+          "evidence": "5 gaps with proposed names/stub fields recorded in output."
+        },
+        {
+          "criterion": "State which tests require user approval to add (read-only)",
+          "status": "passed",
+          "evidence": "All proposed tests edit harness file(s); none addable in this READ-ONLY task without explicit user approval."
+        }
+      ],
+      "commandsRun": [
+        {
+          "command": "wowlua_ls check .",
+          "status": "passed",
+          "exitCode": 0,
+          "evidence": "Checked 12 files (8,370 lines) in 0.2s (47 library files skipped); No errors or warnings (901 hints hidden)"
+        },
+        {
+          "command": "luacheck NameplateSCT.lua Options/ Tests/",
+          "status": "passed",
+          "exitCode": 0,
+          "evidence": "Total: 0 warnings / 0 errors in 4 files"
+        },
+        {
+          "command": "bash Tests/run.sh",
+          "status": "passed",
+          "exitCode": 0,
+          "evidence": "364 checks, 0 failed; TOTAL: all harnesses passed"
+        },
+        {
+          "command": "luac5.1 -p <each of 12 shipped Lua files>",
+          "status": "passed",
+          "exitCode": 0,
+          "evidence": "checked=12 failed=0 (NameplateSCT.lua, Options/Settings.lua, Options/Widgets.lua, 9x Locales)"
+        }
+      ]
+    },
+    {
+      "id": "t5",
+      "profileSeedId": "review",
+      "subject": "Verify and consolidate findings into a severity-ranked audit report",
+      "description": "READ-ONLY synthesis — do not edit, commit, or deploy. Wait for tasks client-contracts, unit-combat-path, attribution-path and harness-gates. Independently re-open the cited files and verify every claimed line and every gate count against the current tree; drop or downgrade anything not proven. Reconcile disagreements between members, especially about the client return-shape rule and whether 'all'/'balanced' attribution modes can show other players' damage. Produce the final deliverable in your task output: (1) executive verdict on the reported group/raid error and the only-my-damage invariant; (2) severity-ranked findings table with file:line, client contract cited, and impact; (3) a remediation plan in dependency order with proposed test names and red-proof strategy; (4) explicit statement that no repo file was changed.",
+      "status": "completed",
+      "assignee": "audit-reviewer",
+      "dependencies": [
+        "t1",
+        "t2",
+        "t3",
+        "t4"
+      ],
+      "attempt": 1,
+      "createdAt": 1794998349342,
+      "updatedAt": 1794998868562,
+      "attemptId": "3088707e-48fc-4673-ac08-09de4a9546ed",
+      "reassigning": false,
+      "output": "# NameplateSCT v1.70 — Deep Audit Synthesis (READ-ONLY)\n\nIndependent verification: I reopened every cited file against the current tree (HEAD 2387d8d, NameplateSCT.lua 4156 lines), confirmed tree clean except untracked .agent-teams/, re-ran all four gates, and used lsp_diagnostics (200 hints, 0 errors/0 warnings) + client doc checks. No repo file was changed.\n\n## (1) EXECUTIVE VERDICT\n\n**Reported group/raid error — NOT reproduced under default strict; one real client-error exists but is mode-gated.** The default `attributionMode = \"strict\"` (NameplateSCT.lua:347). Under strict, SYSTEM 2 (`:2880-3236`) passes every secret/name/GUID value through throw-aware guards (pcall + canaccessvalue + isSecretValue at :115-119, :128-150, :2465-2471, :2500-2506, :2637, :3111-3114); helpers keep consistent return shapes; and CanCompareUnitTokens/UnitIsUnit/threat refusals resolve to (false,false) / false rather than raising — so group/raid comparisons **fail closed** (drop the number), they do not throw. The ONE definite client-side error, F1 below, requires a conjunction of three conditions (balanced/all mode + ConditionalSecret cast target + ordinary damaging spell). Conclusion stated honestly: the user's exact group error is NOT reproduced by System 2 under default strict — either their mode is balanced/all (F1), or the error source remains unproven in this read-only audit. Do not claim a definitive reproduction.\n\n**Only-my-damage invariant — NOT fully upheld.** Settings.lua:372 promises \"Strict (your hits & heals only)\". Code admits third-party hits in strict/balanced via target-pin (:2669/:3129-3135), unpinned secret heal charge (:3053-3055), DoT fallback (:3155-3158), balanced unreadable-threat AoE (:3168), auto/pet fallbacks (:3205-3229) and cross-realm name aliasing (:2476-2482). Root cause: UNIT_COMBAT payload has NO attacker field on restricted clients (UnitCombat payload: unitTarget/event/flagText/amount/schoolMask only), so attribution is heuristic/charge-based and cannot cryptographically bind a hit to its caster. Caveat: in group/raid, refused identity comparisons disable SOME of these paths (target-pin via onTarget, pet-target :3108) but NOT the literal `unit==\"target\"` at :2669, NOT F3/F7/F8. `'all'` mode is explicitly \"Everything nearby (all sources)\" (Settings.lua:374) — its unconditional admit is BY DESIGN, not a defect.\n\n## (2) SEVERITY-RANKED FINDINGS\n\n| ID | Sev | file:line | Client contract cited | Impact |\n|----|-----|-----------|-----------------------|--------|\n| F1 | Critical (mode-gated) | :2588-2595 (compare :2591), fed by :2901 | UNIT_SPELLCAST_SENT.target = ConditionalSecret (origin/forever UnitDocumentation.lua:4805-4813, field at :4811) | Secret `targetName == \"\"` raises in cast handler on Forever. Requires balanced/all (:2892 isStrict=false) + secret target + spell not in AOE/GROUND/AUTO_REPEAT (:2589-2590). `== nil` half is legal; `== \"\"` half raises. DEFAULT STRICT SAFE (early return :2590). Invisible to wowlua-ls: event param untyped (lsp hint 2884:56-66). |\n| F2 | High | :2669 + :3129-3135 (entry.isTarget set :2624/:2798) | UNIT_COMBAT has no attacker field (payload UnitDocumentation.lua:4169-4179) | After your single-target cast (2s window) another player's SPELL hit on current target draws and consumes your charge — breaks \"your hits only\" in strict/balanced. Refused comparisons blunt the onTarget route but not `unit==\"target\"` literal. |\n| F7 | High | :3053-3055 | heal targetName can be ConditionalSecret; no pinned target readable | Unpinned heal spends one charge on the FIRST nearby (possibly other healer's) heal — breaks \"your heals only\". Not disabled by refused comparisons. |\n| F4 | Med-High | :3168 | UnitThreatSituation can refuse/secret (guarded :2500-2506) | Balanced treats unreadable threat (`not engagedKnown`) as allowed → ALL sources admitted during AoE. Strict (:3166) correctly fails closed. |\n| F3 | Medium | :3155-3158 | hasPlayerAura \"HARMFUL|PLAYER\" (:2487-2496) | Any non-physical/off-target/periodic hit on a mob you've dotted is admitted regardless of attacker. Live only when the aura read is accessible. |\n| F5/F6 | Medium | :3205-3218 (auto), :3221-3229 (pet) | no attacker field | Every physical hit on target/pet-target admitted; throttled (swing gap) in strict but still leaks. |\n| F8 | Low | :2476-2482 | namesMatch strips realm via strsplit | Cross-realm short-name collision can misattribute a hit. |\n| N1 | Low/hardening | :142-149 (safeUnitIsUnit) | UnitIsUnit zero-return is nilable (wowlua-ls secrets.md:171 \"Preconditions…return nothing…nilable\"; CHANGELOG.md:564-572) | If UnitIsUnit returns nothing after CanCompareUnitTokens said yes: same=nil → canaccessvalue(nil)=true, isSecretValue(nil)=false → returns (false,true) = definitive \"not same\" rather than \"unanswered\". Reduces fail-safe conservatism; NO proven live raise. Harness stub :174-176 treats nil as accessible and never models zero-return. |\n| N2 | Low/hardening | :1563-1568 (TTL-only caches), :1850-1859/:2379/:3398-3422 (modernLastHit never evicts), :3657-3697 (small-hit/overkill inert on Forever), bare canaccessvalue :143 | — | Cache has no restriction-change invalidation (TTL only); unbounded last-hit map; no proven raise for :143. |\n\n**Verified-pass (no defect):** secret amount pass-by-identity :3371/:3482-3483 → DisplayText → SetText :3803-3804 and shadow :737; no arithmetic/compare/concat/format on secret; GetStringHeight guarded :3814-3818 + plain fallback; caches hold only plain post-guard booleans :1570-1590 + recycle :839-842; ToT alias guard :158-161/:181-186 with CanCompareUnitTokens precheck :133-140; all SYSTEM-2 helpers return consistent shapes (no omitted return — single bare return :2740 is a void loop). No diagnostic suppression anywhere (grep 'diagnostic.disable' = 0 in source).\n\n## RECONCILIATION OF DISAGREEMENTS\n\n- **Return-shape rule:** not one verbatim sentence in local client source. Operative rule assembled and each piece independently confirmed: client FailureMode=\"ReturnNothing\"/MayReturnNothing + CanCompareUnitTokens doc \"APIs guarded by RequiresComparableUnitTokens will fail\" (SecretPredicateAPIDocumentation.lua); wowlua-ls secrets.md:171 \"Some APIs check a precondition first and return nothing (UnitIsUnit with units that can't be compared)…the returns…are nilable\"; project contract CHANGELOG.md:564-572. Verdict: helpers must keep one consistent shape (nil|boolean|string) and must distinguish \"no answer\" (nil) from boolean false — all helpers comply except the N1 nuance (hardening, not a live error).\n- **all/balanced third-party damage:** `'all'` = by design (not a defect). `'balanced'` = admits untargeted AoE by design, but F2/F3/F6/F7/F8 exceed that by admitting identifiable third-party single-target hits. The critical promise under review is STRICT (Settings.lua:372); leaks there are real logic defects, though group/raid refused comparisons disable several identity-based routes.\n\n## (3) REMEDIATION PLAN (dependency order) + RED-PROOF\n\n1. **[blocks crash] F1** — at :2901 pass ONLY post-guard `meta.rawTargetName` (never raw `targetName`); optionally guard inside isAoeDamageSpell with isSecretValue/canaccessvalue, treating secret as \"unknown, not AoE\" (annotate `---@secret-guard targetName is-secret`, never a disable). Red-proof: test injects SECRET as UNIT_SPELLCAST_SENT target in balanced mode with a single-target damaging spell — current code raises at :2591, fixed code sets isAoe=false without raising. Test name: `test secret cast target never compared in balanced mode`.\n2. **N1** — add `same == nil` to the :143 guard so zero-return is (false,false), and assert diagnostics.refused. Red-proof: harness stub makes UnitIsUnit return zero values with CanCompareUnitTokens=true. Test: `test UnitIsUnit zero return is unanswered`.\n3. **Invariant (strict/balanced)** — require plate identity or matching school/action for target-pin (:3129); deny when threat unreadable in balanced (:3168); gate DoT/auto/pet fallbacks (:3155/:3205/:3221); require pinned target for heal charge (:3053). Tests: `test balanced denies third party hit on current target`, `test unpinned heal admits no third party heal`, `test unreadable threat does not authorize AoE`.\n4. **F8** — prefer full-name equality; strip realm only when both names carry a realm and no short-name collision. Test: `test cross realm short names do not match`.\n5. **Harness coverage (inability-to-prove, not code defect)** — add CanCompareUnitTokens stub, per-test secret overrides, party1/raid1/raid1target tokens, secret UnitGUID, canaccessvalue-false-but-not-secret, UnitIsUnit raise. Red-proof: deleting :133-140 guard must turn a new test red (currently 364 checks stay green — that is the gap). Tests: `test CanCompareUnitTokens refusal is counted`, `test secret party GUID on nameplate does not raise`.\n6. **Hardening N2** — invalidate caches on restriction change; bound modernLastHit; keep small-hit/overkill documented as inert on restricted clients.\n\nOrder rationale: step 1 removes the only client crash; step 2 restores fail-closed semantics that steps 3-5 rely on; steps 3-4 close the invariant against the Settings.lua:372 promise; step 5 makes all of it provable; step 6 is non-blocking cleanup. All test/harness edits require explicit user approval (read-only audit).\n\n## (4) NO REPO FILE CHANGED\nConfirmed: `git status --short` shows only the pre-existing untracked `.agent-teams/`; no source, test, TOC, changelog, or config file was edited, committed, or deployed. All four gates re-run green with unchanged counts: wowlua_ls 12 files/8370 lines \"No errors or warnings\"; luacheck 4 files 0/0; Tests/run.sh 364 checks/0 failed; luac5.1 -p 12/12.",
+      "verdict": "pass",
+      "acceptanceResults": [
+        {
+          "criterion": "Executive verdict on the reported group/raid error and the only-my-damage invariant",
+          "status": "passed",
+          "evidence": "F1 is real but mode-gated (balanced/all only; default strict at :347 is safe); user's exact error not reproduced under strict — stated honestly. Invariant leaks F2-F8 proven against Settings.lua:372 'your hits & heals only'; 'all' mode by-design per :374."
+        },
+        {
+          "criterion": "Severity-ranked findings table with file:line, client contract cited, and impact",
+          "status": "passed",
+          "evidence": "9 findings (F1,F2,F7,F4,F3,F5/F6,F8,N1,N2) each with file:line, client contract (UnitDocumentation.lua / SecretPredicateAPIDocumentation.lua / wowlua-ls secrets.md / CHANGELOG.md) and impact; verified pass area listed."
+        },
+        {
+          "criterion": "Remediation plan in dependency order with proposed test names and red-proof strategy",
+          "status": "passed",
+          "evidence": "6 ordered steps with 7 proposed test names and red-proof (current code fails / fixed code passes) for each critical item."
+        },
+        {
+          "criterion": "Explicit statement that no repo file was changed",
+          "status": "passed",
+          "evidence": "Section (4): git status shows only pre-existing untracked .agent-teams/; no edits/commits/deploy."
+        },
+        {
+          "criterion": "Independently verify every claimed line and gate count; drop/downgrade unproven",
+          "status": "passed",
+          "evidence": "Reopened all cited sections; re-ran all four gates (wowlua_ls 12/8370 no errors, luacheck 0/0, Tests 364/0, luac 12/12); lsp_diagnostics 200 hints/0 errors. N1 downgraded to hardening; t4 gap recorded as inability-to-prove."
+        },
+        {
+          "criterion": "Reconcile return-shape rule and all/balanced third-party damage disagreements",
+          "status": "passed",
+          "evidence": "Return-shape rule assembled from confirmed client FailureMode + wowlua-ls:171 + CHANGELOG:564-572; all/balanced distinction resolved (all=by design; strict-promise leaks are defects)."
+        },
+        {
+          "criterion": "Apply captain's captain-level verification refinement",
+          "status": "passed",
+          "evidence": "F1 scoped to balanced/all + ConditionalSecret + non-listed spell; ==nil legal / ==\"\" raises; strict fails closed at :3354/:3383/:3166; no definitive reproduction claimed; t2 ReturnNothing verdict given."
+        }
+      ],
+      "commandsRun": [
+        {
+          "command": "git status --short && git log --oneline -3 && wc -l NameplateSCT.lua",
+          "status": "passed",
+          "exitCode": 0,
+          "evidence": "Only untracked .agent-teams/; HEAD 2387d8d; 4156 lines"
+        },
+        {
+          "command": "/home/sam/wowlua-ls/target/release/wowlua_ls check .",
+          "status": "passed",
+          "exitCode": 0,
+          "evidence": "Checked 12 files (8370 lines), 47 library files skipped; No errors or warnings (901 hints hidden)"
+        },
+        {
+          "command": "luacheck NameplateSCT.lua Options/ Tests/",
+          "status": "passed",
+          "exitCode": 0,
+          "evidence": "4 files OK; Total 0 warnings / 0 errors"
+        },
+        {
+          "command": "bash Tests/run.sh",
+          "status": "passed",
+          "exitCode": 0,
+          "evidence": "364 checks, 0 failed; TOTAL: all harnesses passed"
+        },
+        {
+          "command": "luac5.1 -p on 12 shipped Lua files",
+          "status": "passed",
+          "exitCode": 0,
+          "evidence": "checked=12 failed=0"
+        },
+        {
+          "command": "lsp_diagnostics /home/sam/NameplateSCT/NameplateSCT.lua",
+          "status": "passed",
+          "exitCode": 0,
+          "evidence": "200 hints, 0 errors/0 warnings; hint 2884:56-66 targetName untyped confirms F1 invisible to analyzer"
+        },
+        {
+          "command": "git show origin/forever client docs (UNIT_SPELLCAST_SENT, UnitCombat, UnitGUID, CanCompareUnitTokens)",
+          "status": "passed",
+          "exitCode": 0,
+          "evidence": "target ConditionalSecret=true; amount SecretValue=true, schoolMask plain; UnitGUID identity-restricted; precondition doc confirmed"
+        },
+        {
+          "command": "grep -rn 'diagnostic.disable' source + grep CanCompareUnitTokens/party1/raid1 in Tests/",
+          "status": "passed",
+          "exitCode": 0,
+          "evidence": "No diagnostic suppression in source; harness has no CanCompareUnitTokens stub and no group/raid tokens"
+        }
+      ]
+    }
+  ],
+  "taskSeq": 5,
+  "approvedAt": 1794998353192
+}

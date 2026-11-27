@@ -140,13 +140,87 @@ local function safeUnitIsUnit(unit1, unit2)
 	end
 
 	local ok, same = pcall(UnitIsUnit, unit1, unit2)
-	if not ok or not canaccessvalue(same) then
+	-- The documented ReturnNothing case is a refused comparison, not a false answer.
+	if not ok or same == nil or not canaccessvalue(same) then
 		NameplateSCT.diagnostics.refused = NameplateSCT.diagnostics.refused + 1
 		return false, false
 	end
 	if isSecretValue(same) then return false, false end
 
 	return same == true, true
+end
+
+-- A unit that is a raid/group member other than you must never draw a number. UNIT_COMBAT
+-- reports a party or raid member's own hits and the damage they take, so without this guard
+-- every member's number is drawn. The answer is normalised to a plain boolean and cached;
+-- only the post-guard answer is ever stored, never a secret.
+local groupMemberCache = {}
+local GROUP_MEMBER_TTL = 1.0
+
+---@param unit string?
+---@return boolean
+local function unitInParty(unit)
+	-- UnitInParty(unit, partyIndex) -> result: bool, Nilable = false (UnitDocumentation.lua:1637).
+	if not unit or type(_G.UnitInParty) ~= "function" then return false end
+	local ok, result = pcall(_G.UnitInParty, unit)
+	if not ok or result == nil or not canaccessvalue(result) or isSecretValue(result) then
+		return false
+	end
+	return result == true
+end
+
+---@param unit string?
+---@return boolean
+local function unitInRaid(unit)
+	-- UnitInRaid(unit, partyIndex) -> result: luaIndex (a NUMBER), Nilable = true, and
+	-- SecretWhenUnitIdentityRestricted (UnitDocumentation.lua:1683). It is not a boolean, so it
+	-- is never compared with true/false; a nil answer means "not in this raid".
+	if not unit or type(_G.UnitInRaid) ~= "function" then return false end
+	local ok, result = pcall(_G.UnitInRaid, unit)
+	if not ok or result == nil or not canaccessvalue(result) or isSecretValue(result) then
+		return false
+	end
+	return type(result) == "number" and result > 0
+end
+
+---@param unit string?
+---@return boolean blocked true when the unit is a group member who is not you
+local function isOtherGroupMember(unit)
+	if not unit then return false end
+	local now = GetTime()
+	local cached = groupMemberCache[unit]
+	if cached and (now - cached.at) < GROUP_MEMBER_TTL then
+		return cached.blocked
+	end
+
+	local blocked
+	-- UnitIsUnit is RequiresComparableUnitTokens: it returns nothing when the client refuses,
+	-- so a refused comparison is "unknown" and must not be read as "not you".
+	local isPlayer, answered = safeUnitIsUnit(unit, "player")
+	if answered and isPlayer then
+		blocked = false
+	else
+		blocked = unitInParty(unit) or unitInRaid(unit)
+	end
+
+	groupMemberCache[unit] = { blocked = blocked, at = now }
+	return blocked
+end
+
+-- UnitGUID is AllowedWhenUntainted: a secret unit token raises before it can return, and its
+-- single WOWGUID return is nilable. This helper always answers the same shape -- a plain GUID
+-- string, or nil when the client refused or the value is secret -- so a caller never has to
+-- guess how many values came back or whether one is missing.
+---@param unit string?
+---@return string?
+local function safeUnitGUID(unit)
+	if not unit or type(_G.UnitGUID) ~= "function" then return nil end
+	local ok, guid = pcall(_G.UnitGUID, unit)
+	if not ok or guid == nil or not canaccessvalue(guid) or isSecretValue(guid) then
+		return nil
+	end
+	if type(guid) ~= "string" or guid == "" then return nil end
+	return guid
 end
 
 -- C_NamePlate.GetNamePlateForUnit only accepts tokens that can own a nameplate and raises
@@ -182,7 +256,12 @@ local function getNamePlateForUnit(unit)
 	if not unit or isSecretValue(unit) or isTargetOfTargetToken(unit) then return nil end
 	local namePlates = C_NamePlate
 	if not namePlates or not namePlates.GetNamePlateForUnit then return nil end
-	return namePlates.GetNamePlateForUnit(unit)
+	-- The documented contract is exactly one NamePlateFrame with Nilable = false: the call
+	-- either hands back a frame or raises. It is therefore wrapped and its own result is
+	-- returned untouched -- no nil is invented for a result the client guarantees.
+	local ok, plate = pcall(namePlates.GetNamePlateForUnit, unit)
+	if not ok then return nil end
+	return plate
 end
 
 -- Does this build restrict combat events for addons? Forever and Midnight always do;
@@ -1397,6 +1476,9 @@ function NameplateSCT:OnEnable()
 		self:RegisterEvent("UNIT_COMBAT")
 		self:RegisterEvent("PLAYER_ENTER_COMBAT")
 		self:RegisterEvent("PLAYER_LEAVE_COMBAT")
+		-- Your own swing, timestamped by the client's swing timer. Without it a white hit on
+		-- your target cannot be told apart from another player's swing on the same mob.
+		pcall(self.RegisterEvent, self, "PLAYER_SWING")
 		self:RegisterEvent("START_AUTOREPEAT_SPELL")
 		self:RegisterEvent("STOP_AUTOREPEAT_SPELL")
 		self:RegisterEvent("PLAYER_TARGET_CHANGED")
@@ -1828,13 +1910,13 @@ end
 function NameplateSCT:NAME_PLATE_UNIT_ADDED(event, unitID)
 	if event ~= "NAME_PLATE_UNIT_ADDED" or not unitID then return end
 
-	local guid = UnitGUID(unitID)
-	if not guid or isSecretValue(guid) then return end
+	-- Only a plain, readable GUID is ever recorded: the helper answers nil for a refused or
+	-- secret unit token, so nothing secret reaches the caches below.
+	local guid = safeUnitGUID(unitID)
+	if not guid then return end
 
 	unitToGuid[unitID] = guid
-	if canaccessvalue(guid) then
-		guidToUnit[guid] = unitID
-	end
+	guidToUnit[guid] = unitID
 end
 
 function NameplateSCT:NAME_PLATE_UNIT_REMOVED(event, unitID)
@@ -2064,6 +2146,9 @@ local AUTO_ATTACK_SPELL_ID = 6603
 local AUTO_SHOT_SPELL_ID = 75
 local DEFAULT_SWING_SPEED = 1.6
 local STRICT_SWING_MIN_GAP = 0.55
+-- Swing timing: how far off your predicted beat a hit may land, and how long after your own
+-- PLAYER_SWING a physical hit still counts as that swing.
+local SWING_WINDOW = { EARLY = 0.15, LATE = 0.40, PLAYER = 0.30 }
 local STRICT_PET_SWING_GAP = 0.75
 
 -- Auto-repeat attacks tracked as white swings / ranged auto-shots rather than abilities.
@@ -2394,6 +2479,10 @@ local activeDamageChannel
 local pendingDamageCasts = {}
 local lastAutoFallbackAt = 0
 local lastPetFallbackAt = 0
+-- When the player's own auto attack last left (PLAYER_SWING from C_SwingTimer). One swing event
+-- authorises exactly one physical number on the current target, which is the only way to tell
+-- your white hit apart from another player's on the same mob.
+local lastPlayerSwingAt = 0
 
 local function clearAttributionState()
 	attributedSpellID, attributedSpellTime = nil, nil
@@ -2411,6 +2500,7 @@ local function clearAttributionState()
 	pendingDamageCasts = {}
 	lastAutoFallbackAt = 0
 	lastPetFallbackAt = 0
+	lastPlayerSwingAt = 0
 end
 
 function NameplateSCT:ClearAttribution()
@@ -2470,15 +2560,27 @@ local function safeUnitName(unit)
 	return name
 end
 
+---@param name string
+---@return string shortName, string? realm
+local function splitPlayerName(name)
+	local dash = string.find(name, "-", 1, true)
+	if not dash then return name, nil end
+	return string.sub(name, 1, dash - 1), string.sub(name, dash + 1)
+end
+
 ---@param left string?
 ---@param right string?
 ---@return boolean
 local function namesMatch(left, right)
 	if not left or not right then return false end
+	if type(left) ~= "string" or type(right) ~= "string" then return false end
 	if left == right then return true end
-	local shortLeft = strsplit("-", left)
-	local shortRight = strsplit("-", right)
-	return shortLeft ~= nil and shortLeft ~= "" and shortLeft == shortRight
+	local shortLeft, realmLeft = splitPlayerName(left)
+	local shortRight, realmRight = splitPlayerName(right)
+	if shortLeft == "" or shortLeft ~= shortRight then return false end
+	-- Two short names without a realm, or with the same realm, are the same player.
+	-- Name-RealmA and Name-RealmB are different players even though the short names match.
+	return realmLeft == realmRight
 end
 
 ---@param unit string?
@@ -2538,10 +2640,10 @@ local function strictSwingGap()
 			then
 				base = math.min(mainSpeed, offSpeed) * 0.5
 			end
-			return math.max(STRICT_SWING_MIN_GAP, math.min(2.2, base * 0.65))
+			return math.max(STRICT_SWING_MIN_GAP, math.min(2.2, base * 0.9))
 		end
 	end
-	return math.max(STRICT_SWING_MIN_GAP, DEFAULT_SWING_SPEED * 0.65)
+	return math.max(STRICT_SWING_MIN_GAP, DEFAULT_SWING_SPEED * 0.9)
 end
 
 ---@param spellID any
@@ -2588,10 +2690,14 @@ end
 local function isAoeDamageSpell(spellID, targetName, isStrict)
 	if AOE_DAMAGE_SPELLS[spellID] or GROUND_AOE_DAMAGE_SPELLS[spellID] then return true end
 	if AUTO_REPEAT_SPELLS[spellID] or isStrict then return false end
-	if targetName == nil or targetName == "" then
-		return true
+	-- The cast target can be a secret string on restricted clients. Only a plain,
+	-- readable empty name means "untargeted AoE"; an unreadable target is unknown,
+	-- never a reason to guess AoE (and never a value to compare with a string).
+	if targetName == nil then return true end
+	if isSecretValue(targetName) or not canaccessvalue(targetName) or type(targetName) ~= "string" then
+		return false
 	end
-	return false
+	return targetName == ""
 end
 
 ---@param token string
@@ -2661,8 +2767,20 @@ end
 ---@param unitName string?
 ---@param onTarget boolean
 ---@param entry table
+---@param explicitOnly boolean?
 ---@return boolean
-local function unitMatchesMeta(unit, plate, isPlayer, isPetUnit, unitName, onTarget, entry)
+local function unitMatchesMeta(unit, plate, isPlayer, isPetUnit, unitName, onTarget, entry, explicitOnly)
+	-- Strict mode only accepts a pin recorded from an explicit cast target. The other
+	-- fields describe the victim (your current target or your pet's target) and say
+	-- nothing about who dealt the hit, so they must not authorize a strict number.
+	if explicitOnly then
+		-- isPlayer/isPet here were recorded from an explicit cast target that resolved
+		-- to you or your pet, so they are name/token pins rather than victim state.
+		return (entry.plate ~= nil and plate ~= nil and entry.plate == plate)
+			or (entry.name ~= nil and unitName ~= nil and namesMatch(entry.name, unitName))
+			or (entry.isPlayer and isPlayer)
+			or (entry.isPet and isPetUnit)
+	end
 	if entry.isPlayer and isPlayer then return true end
 	if entry.isPet and isPetUnit then return true end
 	if entry.plate and plate and entry.plate == plate then return true end
@@ -2851,6 +2969,18 @@ function NameplateSCT:PLAYER_LEAVE_COMBAT()
 	autoAttackMelee = false
 end
 
+-- C_SwingTimer.PlayerSwing: the client reports YOUR own auto attack leaving, with the swing
+-- duration and which hand/type swung. It is the only plain, per-swing signal the client exposes,
+-- and it is what separates your white hit from another player's on the same mob.
+---@param event string
+---@param swingDuration number
+---@param swingType number
+function NameplateSCT:PLAYER_SWING(event, swingDuration, swingType)
+	if event ~= "PLAYER_SWING" then return end
+	if isSecretValue(swingDuration) or isSecretValue(swingType) then return end
+	lastPlayerSwingAt = GetTime()
+end
+
 function NameplateSCT:START_AUTOREPEAT_SPELL()
 	autoAttackRanged = true
 end
@@ -2898,7 +3028,9 @@ function NameplateSCT:UNIT_SPELLCAST_SENT(event, unit, targetName, castGUID, spe
 	end
 	if isDamageCapableSpell(spellID) then
 		local meta = captureCastMeta(targetName, false)
-		meta.isAoe = isAoeDamageSpell(spellID, meta.rawTargetName or targetName, isStrict)
+		-- Only the post-guard plain name may be inspected. A secret raw target stays
+		-- unrecorded and is treated as unknown by the helper, not compared as a string.
+		meta.isAoe = isAoeDamageSpell(spellID, meta.rawTargetName, isStrict)
 		if unit == "pet" then meta.isPetTarget = true end
 		if castGUID then pendingDamageMeta[castGUID] = meta end
 		lastSentDamageCast = { spellID = spellID, time = now, meta = meta }
@@ -3023,8 +3155,8 @@ local function isYourRecentHeal(unit, plate, isPlayer, onTarget, mode)
 	if activeHealChannel then
 		local age = now - activeHealChannel.startedAt
 		if age >= 0 and age <= HEAL_CHANNEL_MAX then
-			if activeHealChannel.isAoe
-				or (activeHealChannel.meta and unitMatchesMeta(unit, plate, isPlayerUnit, isPetUnit, unitName, isTargetUnit, activeHealChannel.meta))
+			if (not isStrict and activeHealChannel.isAoe)
+				or (activeHealChannel.meta and unitMatchesMeta(unit, plate, isPlayerUnit, isPetUnit, unitName, isTargetUnit, activeHealChannel.meta, isStrict))
 				or (not isStrict and not metaHasPinnedTarget(activeHealChannel.meta))
 			then
 				return true, activeHealChannel.spellID
@@ -3040,19 +3172,24 @@ local function isYourRecentHeal(unit, plate, isPlayer, onTarget, mode)
 		if age >= 0 and age <= castWindow and (lastHealHitsLeft == nil or lastHealHitsLeft > 0) then
 			local matched
 			if lastHealPetOnly then
-				matched = isPetUnit
+				-- A pet cast still needs an explicit cast-target pin in strict mode: the
+				-- victim being your pet does not identify who healed it.
+				matched = (not isStrict and isPetUnit)
+					or (isStrict and lastHealCastMeta ~= nil
+						and unitMatchesMeta(unit, plate, isPlayerUnit, isPetUnit, unitName, isTargetUnit, lastHealCastMeta, true))
 			elseif lastHealSelfOnly == "self" then
 				matched = isPlayerUnit
 			elseif lastHealSelfOnly == "self_or_pet" then
 				matched = isPlayerUnit or isPetUnit
 			elseif lastHealAoe then
-				matched = true
-			elseif lastHealCastMeta and metaHasPinnedTarget(lastHealCastMeta) then
-				matched = unitMatchesMeta(unit, plate, isPlayerUnit, isPetUnit, unitName, isTargetUnit, lastHealCastMeta)
+				matched = not isStrict
+			elseif lastHealCastMeta and (isStrict or metaHasPinnedTarget(lastHealCastMeta)) then
+				matched = unitMatchesMeta(unit, plate, isPlayerUnit, isPetUnit, unitName, isTargetUnit, lastHealCastMeta, isStrict)
 			else
-				-- No pinned target was readable (e.g. secret targetName): spend one charge so at
-				-- most one nearby ally's heal is admitted per single-target cast.
-				matched = true
+				-- No explicit cast-target pin (e.g. secret targetName). Strict fails closed
+				-- rather than spending a charge on an unidentified ally; balanced still
+				-- spends one charge so at most one nearby ally is admitted per cast.
+				matched = not isStrict
 			end
 			if matched then
 				if lastHealHitsLeft ~= nil then
@@ -3152,8 +3289,12 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 
 	-- Priority 2: Active player DoT/debuff ("HARMFUL|PLAYER") like Flame Shock or Serpent Sting.
 	-- Let physical hits on an actively melee-attacked target fall through so white swings stay white.
+	-- In strict mode only the DoT's own periodic tick is admitted: a debuff on the victim proves
+	-- the victim is dotted, not that this particular hit is yours.
 	local hasDot = allowDots and hasPlayerAura(unit, "HARMFUL|PLAYER") or false
-	if hasDot and (action == "PERIODIC" or not isPhysical or not isTargetUnit or not isAutoAttacking()) then
+	if hasDot and (action == "PERIODIC"
+		or (not isStrict and (not isPhysical or not isTargetUnit or not isAutoAttacking())))
+	then
 		return true, false, nil
 	end
 
@@ -3161,9 +3302,10 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 	local engaged, engagedKnown = isUnitEngagedWithPlayer(unit)
 	local offTargetAllowed
 	if isStrict then
-		-- Strict mode never guesses when threat cannot be read cleanly: require confirmed
-		-- target, pet target, threat engagement, or your own HARMFUL|PLAYER debuff.
-		offTargetAllowed = isTargetUnit or isPetTarget or (engagedKnown and engaged) or hasDot
+		-- Only a confirmed target or pet target can carry your AoE. Threat engagement and a
+		-- debuff on the victim say nothing about who dealt this hit, and admitting them is how
+		-- another player's damage reached your plates.
+		offTargetAllowed = isTargetUnit or isPetTarget
 	else
 		offTargetAllowed = isTargetUnit or isPetTarget or (not engagedKnown) or engaged or hasDot
 	end
@@ -3200,14 +3342,37 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 	end
 
 	-- Priority 4: Active melee auto-attack or ranged auto-shot on your current target.
-	-- In strict mode, throttle fallback auto-attacks by your swing speed so other players
-	-- hitting the same target cannot flood every swing interval as white numbers.
+	-- Your own combat state is not proof that THIS swing was yours, so strict mode admits at most
+	-- one white number per weapon swing interval, timed off your own attack speed: a second
+	-- player's swing in the same interval cannot draw on top of yours.
 	if isTargetUnit and isAutoAttacking() then
 		if isPhysical or action == "SWING" or action == "RANGE" then
-			local swingReady = (not isStrict)
-				or (flagText == "GLANCING")
-				or (lastAutoFallbackAt == 0)
-				or ((now - lastAutoFallbackAt) >= strictSwingGap())
+			local swingReady
+			if (not isStrict) or (flagText == "GLANCING") then
+				swingReady = true
+			elseif lastPlayerSwingAt > 0 and (now - lastPlayerSwingAt) <= SWING_WINDOW.PLAYER then
+				-- The client's own swing timer just reported that YOUR auto attack left. This hit
+				-- is the one that belongs to it, so it is consumed: a second physical hit in the
+				-- same window is somebody else's swing on the same target.
+				lastPlayerSwingAt = 0
+				swingReady = true
+			elseif lastPlayerSwingAt > 0 then
+				-- A swing event already happened but this hit is too late to be it, and the beat
+				-- model is not used while the swing timer is supplying real timestamps.
+				swingReady = false
+			elseif lastAutoFallbackAt == 0 then
+				swingReady = true
+			else
+				-- Each UNIT_COMBAT hit is one swing, and your own swings are periodic, so the
+				-- next one is expected one weapon period after the last accepted swing. A hit
+				-- that arrives off that beat is somebody else's swing on the same target and is
+				-- refused individually; a much longer gap re-anchors the beat (target swap,
+				-- range, stun, disarmed) instead of silently accepting everything after it.
+				local period = strictSwingGap()
+				local since = now - lastAutoFallbackAt
+				swingReady = (since >= (period - SWING_WINDOW.EARLY) and since <= (period + SWING_WINDOW.LATE))
+					or (since >= (period * 2.5))
+			end
 			if swingReady then
 				lastAutoFallbackAt = now
 				local autoSpell = (autoAttackMelee or safeIsCurrentSpell(AUTO_ATTACK_SPELL_ID))
@@ -3217,7 +3382,9 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 		end
 	end
 
-	-- Priority 5: Your pet attacking its current target.
+	-- Priority 5: Your pet attacking its current target. Same rule as your own swings: the
+	-- victim being your pet's target does not prove the attacker was your pet, so strict mode
+	-- admits at most one per pet swing interval.
 	if isPetTarget and (isPhysical or isMiss) then
 		local petReady = (not isStrict)
 			or (lastPetFallbackAt == 0)
@@ -3326,6 +3493,10 @@ function NameplateSCT:UNIT_COMBAT(event, unit, action, flagText, amount, schoolM
 	end
 	if not unit or not action then return end
 	if isSecretValue(unit) or isSecretValue(action) then return end
+	-- A raid or group member's own hit, or the damage they take, must never be drawn: only
+	-- your numbers are shown. The guard reads the unit token, compares it with the player
+	-- through UnitIsUnit's precondition, and caches the plain answer.
+	if isOtherGroupMember(unit) then return countDrop("another group member") end
 	local profile = self.db.profile
 	if not profile.enabled then return countDrop("addon disabled") end
 

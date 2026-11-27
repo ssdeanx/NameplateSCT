@@ -1,5 +1,55 @@
 # NameplateSCT
 
+## [1.71] (2026-11-18)
+
+### Restricted-client correctness: secret cast targets, refused comparisons, player-only attribution
+
+A deep audit of the two combat paths (UNIT_COMBAT numbers and cast-based attribution) found one
+definite restricted-client crash and several ways the "Strict (your hits & heals only)" promise
+could admit another player's hit. This release fixes them without changing any saved setting.
+
+- **Fixed a secret-comparison crash in `balanced`/`all` mode.** On Forever and Midnight the
+  `UNIT_SPELLCAST_SENT` target can be a secret string. The AoE heuristic stored it only when
+  readable but then fell back to the raw value, which reached a `targetName == ""` comparison and
+  raised a Lua error. Only the guarded plain value is passed now, and the AoE helper itself refuses
+  secret input, so an unreadable target is treated as "unknown" instead of crashing.
+- **`UnitIsUnit` returning no values is no longer mistaken for a real answer.** The client's
+  `RequiresComparableUnitTokens` precondition makes the call return nothing when tokens cannot be
+  compared. The guard now reports that case as unanswered, so refused comparisons do not suppress
+  your own numbers.
+- **A raid or group member's numbers are no longer drawn.** `UNIT_COMBAT` reports a party or
+  raid member's own hits and the damage they take, and its only clue to who they are is the unit
+  token. A new guard compares that token with the player through `UnitIsUnit`'s
+  `CanCompareUnitTokens` precondition, normalises the answer to a plain boolean, and caches only
+  that post-guard answer. Members are then denied in every attribution mode, while your own unit
+  still draws.
+- **Your own white swings are identified by the client's swing timer.** `C_SwingTimer` reports
+  `PLAYER_SWING` when **your** auto attack leaves, with a plain `swingDuration` and `swingType`
+  (`MainHand`/`OffHand`/`Ranged`). A physical hit on your current target that arrives inside the
+  swing window is yours and consumes that swing event, so a second player's hit in the same window
+  is refused; a hit with no swing behind it falls back to the weapon-period beat model, and a hit
+  off that beat is refused individually. Before this, any hit later than one interval was
+  accepted, which is how another player's white hit drew on your plate.
+- **Your own damage keeps drawing.** Your casts, DoTs, channels, pet and white swings still
+  produce numbers on target and off target; the guard only removes other players' units.
+- **Strict attribution no longer guesses from the victim.** A mob carrying your debuff, or one you
+  merely have threat on, no longer admits a hit in strict mode: only a confirmed target or pet
+  target can. Your own DoT ticks still draw; another player's hit on a dotted mob no longer does.
+- **Client returns are matched exactly.** `UnitInParty` returns a plain `bool` (`Nilable = false`)
+  while `UnitInRaid` returns a raid **index** (`luaIndex`, `Nilable = true`,
+  `SecretWhenUnitIdentityRestricted`) — a number, not a boolean, and it can be secret. The guard
+  reads each shape correctly instead of testing both with `== true`, which is why raid members
+  were never blocked before. `UnitGUID` is read through a guard that answers a plain GUID string
+  or nil, so a secret or refused unit token can no longer raise from `NAME_PLATE_UNIT_ADDED`.
+  `C_NamePlate.GetNamePlateForUnit` is documented as returning exactly one non-nilable
+  `NamePlateFrame`; it is now wrapped so its own refusal cannot raise, and no nil is invented for
+  a result the client guarantees.
+- **Cross-realm name aliasing fixed.** Short names are matched only when both names have no realm
+  or the realms agree, so `Name-RealmA` can no longer satisfy a cast recorded for `Name-RealmB`.
+- **Regression coverage** for the secret cast target, comparison refusals, secret group GUIDs,
+  target-of-target tokens and realm collisions; the group/raid comparison guard is no longer dead
+  code in the harness.
+
 ## [1.70] (2026-11-16)
 
 ### New styles: arc, sway, wave and a Classic-style rise

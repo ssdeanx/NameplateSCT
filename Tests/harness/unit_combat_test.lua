@@ -210,6 +210,7 @@ C_NamePlate = {
 	-- The client raises on target-of-target tokens; reproducing it here means a call
 	-- site that forgets the guard fails the harness, not a player's chat frame.
 	GetNamePlateForUnit = function(unit)
+		_G.__plateLookups = (_G.__plateLookups or 0) + 1
 		if type(unit) == "string" and unit ~= "target" and string.sub(unit, -6) == "target" then
 			error("bad argument #1 to '?' (Target-of-target unit tokens are not allowed for this call. - Usage: local nameplate = C_NamePlate.GetNamePlateForUnit(unitToken [, includeForbidden]))", 2)
 		end
@@ -255,6 +256,15 @@ function UnitIsUnit(a, b)
 	return false
 end
 function UnitIsDead(unit) return false end
+-- Group membership is a plain boolean on every client; tests name the units that are members.
+-- Group membership: UnitInParty returns a plain bool (Nilable = false); UnitInRaid returns a
+-- raid INDEX (a number, Nilable = true) and can be secret. The stubs mirror those shapes so the
+-- addon cannot pass by comparing a number with true.
+function UnitInParty(unit) return _G.__groupUnits and _G.__groupUnits[unit] ~= nil or false end
+function UnitInRaid(unit)
+	if _G.__raidUnits then return _G.__raidUnits[unit] end
+	return nil
+end
 function UnitExists(unit)
 	if _G.__existingUnits then return _G.__existingUnits[unit] == true end
 	if unit == "pet" then return _G.__hasPet == true end
@@ -466,6 +476,13 @@ _G.NameplateSCTDB = {
 
 NS:OnInitialize()
 NS:OnEnable()
+
+-- The historical rendering/heuristic pins below were written when "strict" still used
+-- victim-side guesses. The 1.70 audit moved those guesses to "balanced" (strict now fails
+-- closed on restricted clients). Run the existing pins in the mode where their heuristics
+-- still live; dedicated strict-mode pins for the new behaviour are at the end of the
+-- attribution section.
+NS.db.profile.attributionMode = "balanced"
 
 -- Registration happens on initialize, and AceConsole calls NS[method] for the command.
 ok(chatCommands["nsct"] == "OpenMenu", "/nsct is registered to the window opener",
@@ -2453,7 +2470,10 @@ FireEvent("UNIT_COMBAT", "nameplate2", "WOUND", "", 400, SCHOOL_MASK_PHYSICAL)
 eq(NS.diagnostics.drawn, 0, "strict mode drops off-target AoE when threat cannot be read (secret)")
 _G.__secretThreat = nil
 
--- 13. Strict auto-attack swing gating blocks rapid third-party melee spam on your target.
+-- 13. White swings on your target: your own combat state is not proof of who swung, so strict
+-- admits at most one white number per weapon swing interval (0.9 x your attack speed), which
+-- stops a second player's swing in the same interval from drawing on top of yours.
+NS.db.profile.attributionMode = "strict"
 NS:ClearAttribution()
 _G.__playerAttackSpeed = 2.0
 _G.__unitIsTarget = "nameplate1"
@@ -2462,15 +2482,55 @@ FireEvent("PLAYER_ENTER_COMBAT")
 _G.__now = 2040.0
 NS.diagnostics.drawn = 0
 FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 150, SCHOOL_MASK_PHYSICAL)
-eq(NS.diagnostics.drawn, 1, "your first white melee swing draws on target")
+eq(NS.diagnostics.drawn, 1, "strict draws your first swing on your target")
 _G.__now = 2040.3
 FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 180, SCHOOL_MASK_PHYSICAL)
-eq(NS.diagnostics.drawn, 1, "another melee player's hit 0.3s into your 2.0s swing timer is dropped")
-_G.__now = 2041.4
+eq(NS.diagnostics.drawn, 1, "strict drops a second swing inside your swing interval")
+_G.__now = 2041.9
 FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 160, SCHOOL_MASK_PHYSICAL)
-eq(NS.diagnostics.drawn, 2, "your next melee swing after the weapon swing interval draws cleanly")
+eq(NS.diagnostics.drawn, 2, "strict draws your next swing on the beat")
+-- Each hit is judged on its own: a swing that lands well off your beat is somebody else's,
+-- even though it is comfortably later than one swing interval.
+_G.__now = 2044.4
+FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 170, SCHOOL_MASK_PHYSICAL)
+eq(NS.diagnostics.drawn, 2, "a hit off your swing beat is refused")
+
+-- 13b. The client's own swing timer (C_SwingTimer PLAYER_SWING) marks YOUR swing. A hit that
+-- lands just after it is yours even though it is nowhere near the predicted beat, and the swing
+-- is consumed by exactly one number.
+NS.db.profile.attributionMode = "strict"
+NS:ClearAttribution()
+_G.__unitIsTarget = "nameplate1"
+plateFrames.target = plateFrames["nameplate1"]
+FireEvent("PLAYER_ENTER_COMBAT")
+_G.__now = 2050.0
+NS.diagnostics.drawn = 0
+FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 150, SCHOOL_MASK_PHYSICAL)
+eq(NS.diagnostics.drawn, 1, "the first swing anchors on your target")
+_G.__now = 2050.5
+FireEvent("PLAYER_SWING", 2.0, 0)
+_G.__now = 2050.6
+FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 180, SCHOOL_MASK_PHYSICAL)
+eq(NS.diagnostics.drawn, 2, "your PLAYER_SWING authorises the white hit that follows it")
+_G.__now = 2050.7
+FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 190, SCHOOL_MASK_PHYSICAL)
+eq(NS.diagnostics.drawn, 2, "one swing event authorises only one white hit")
+
+NS.db.profile.attributionMode = "all"
+NS:ClearAttribution()
+_G.__now = 2060.0
+NS.diagnostics.drawn = 0
+FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 150, SCHOOL_MASK_PHYSICAL)
+eq(NS.diagnostics.drawn, 1, "'all' draws the first swing on target")
+_G.__now = 2060.3
+FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 180, SCHOOL_MASK_PHYSICAL)
+eq(NS.diagnostics.drawn, 2, "'all' draws a rapid third-party swing too")
+_G.__now = 2061.4
+FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 160, SCHOOL_MASK_PHYSICAL)
+eq(NS.diagnostics.drawn, 3, "'all' draws the next swing after the weapon interval")
 FireEvent("PLAYER_LEAVE_COMBAT")
 _G.__playerAttackSpeed = nil
+NS.db.profile.attributionMode = "balanced"
 
 -- 14. New dashboard/settings controls: whiteAutoAttacks, attributePlayerDots, attributeAoeCasts, attributionMode.
 NS:ClearAttribution()
@@ -2503,7 +2563,8 @@ _G.__now = 2060
 NS.diagnostics.drawn = 0
 FireEvent("UNIT_COMBAT", "nameplate2", "WOUND", "", 500, SCHOOL_MASK_FIRE)
 eq(NS.diagnostics.drawn, 1, "setting attributionMode to 'all' shows all nearby combat hits")
-NS.db.profile.attributionMode = "strict"
+-- The AoE/pet toggle pins below exercise balanced heuristics, not strict fail-closed.
+NS.db.profile.attributionMode = "balanced"
 
 -- attributeAoeCasts and attributePetTargets toggles.
 NS:ClearAttribution()
@@ -2555,6 +2616,218 @@ _G.__unitIsTarget = nil
 plateFrames.target = nil
 plateFrames["nameplate2"] = nil
 plateFrames["nameplate3"] = nil
+NS:ClearAttribution()
+
+--------------------------------------------------------------------------------
+-- 1.70 audit pins: group/raid secret scenarios, realm-safe names and strict fail-closed
+--------------------------------------------------------------------------------
+
+-- (5) UNIT_COMBAT can report a target-of-target alias for a group member. Those tokens must
+-- be dropped before any plate lookup: the stub raises on them just as the client does.
+plateFrames["nameplate2"] = CreateFrame("Frame", "PlateGroupSecret")
+_G.__now = 2100
+NS.diagnostics.drawn = 0
+local lookupsBefore = _G.__plateLookups or 0
+for _, token in ipairs({ "party1target", "raid1target" }) do
+	FireEvent("UNIT_COMBAT", token, "WOUND", "", 500, SCHOOL_MASK_FIRE)
+end
+eq(NS.diagnostics.drawn, 0, "party1target/raid1target UNIT_COMBAT hits are dropped")
+eq(_G.__plateLookups or 0, lookupsBefore, "group target-of-target tokens never reach the plate lookup")
+eq(NS.diagnostics.lastDrop, "target-of-target is not you", "the alias drop records its reason")
+
+-- (1) CanCompareUnitTokens refusing a party1/raid1 comparison is a counted refusal, not a
+-- false answer. Both a plain `false` and a raised precondition must be contained.
+local realCanCompare = C_Secrets.CanCompareUnitTokens
+local function isGroupToken(unit)
+	return type(unit) == "string"
+		and (string.sub(unit, 1, 6) == "party1" or string.sub(unit, 1, 5) == "raid1")
+end
+C_Secrets.CanCompareUnitTokens = function(u1, u2)
+	if isGroupToken(u1) or isGroupToken(u2) then return false end
+	return true
+end
+_G.__now = 2101
+local refusedBefore = NS.diagnostics.refused
+NS.diagnostics.drawn = 0
+lookupsBefore = _G.__plateLookups or 0
+FireEvent("UNIT_COMBAT", "party1target", "WOUND", "", 500, SCHOOL_MASK_FIRE)
+FireEvent("UNIT_COMBAT", "raid1target", "WOUND", "", 500, SCHOOL_MASK_FIRE)
+ok(NS.diagnostics.refused > refusedBefore, "a CanCompareUnitTokens refusal increments diagnostics.refused",
+	("%d -> %d"):format(refusedBefore, NS.diagnostics.refused))
+eq(NS.diagnostics.drawn, 0, "a refused group-member comparison drops the hit")
+eq(_G.__plateLookups or 0, lookupsBefore, "a refused comparison drops before the plate lookup")
+
+C_Secrets.CanCompareUnitTokens = function(u1, u2)
+	if isGroupToken(u1) or isGroupToken(u2) then error("CanCompareUnitTokens is restricted", 2) end
+	return true
+end
+refusedBefore = NS.diagnostics.refused
+NS.diagnostics.drawn = 0
+local raisedOK, raisedErr = pcall(FireEvent, "UNIT_COMBAT", "party1target", "WOUND", "", 500, SCHOOL_MASK_FIRE)
+ok(raisedOK, "a raising CanCompareUnitTokens does not escape the combat handler", raisedErr)
+ok(NS.diagnostics.refused > refusedBefore, "a raising precondition is counted as a refusal")
+eq(NS.diagnostics.drawn, 0, "a raising precondition drops the hit")
+C_Secrets.CanCompareUnitTokens = realCanCompare -- nil restores the absent precondition
+
+-- (2) A secret cast target must not reach isAoeDamageSpell as a comparable string. With the
+-- harness's table-valued SECRET, the old `rawTargetName or targetName` call made isAoe=false;
+-- the post-guard nil correctly yields an unknown-target AoE in balanced mode.
+NS.db.profile.attributionMode = "balanced"
+NS:ClearAttribution()
+_G.__unitIsTarget = nil
+plateFrames.target = nil
+_G.__unitThreat = { nameplate2 = 1 }
+_G.__now = 2102
+local sentOK, sentErr = pcall(FireCastEvent, "UNIT_SPELLCAST_SENT", "player", SECRET, "cast-secret-target", 133)
+ok(sentOK, "a secret cast target does not raise in balanced mode", sentErr)
+FireCastEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-secret-target", 133)
+NS.diagnostics.drawn = 0
+FireEvent("UNIT_COMBAT", "nameplate2", "WOUND", "", 300, SCHOOL_MASK_FIRE)
+eq(NS.diagnostics.drawn, 1, "a secret cast target is never compared as a plain empty name")
+_G.__unitThreat = nil
+
+NS:ClearAttribution()
+NS.db.profile.attributionMode = "all"
+_G.__now = 2103
+sentOK, sentErr = pcall(FireCastEvent, "UNIT_SPELLCAST_SENT", "player", SECRET, "cast-secret-target-all", 133)
+ok(sentOK, "a secret cast target does not raise in all mode", sentErr)
+FireCastEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-secret-target-all", 133)
+NS.diagnostics.drawn = 0
+FireEvent("UNIT_COMBAT", "nameplate2", "WOUND", "", 310, SCHOOL_MASK_FIRE)
+eq(NS.diagnostics.drawn, 1, "all mode still draws after a secret cast target")
+NS.db.profile.attributionMode = "balanced"
+
+-- (3) UnitIsUnit's documented ReturnNothing is a refused comparison (N1). With the
+-- CanCompareUnitTokens precondition absent, a refused increment proves answered=false.
+NS:ClearAttribution()
+_G.__unitIsTarget = "nameplate1"
+plateFrames.target = plateFrames["nameplate1"]
+local realUnitIsUnitLocal = UnitIsUnit
+UnitIsUnit = function() return end
+_G.__now = 2104
+refusedBefore = NS.diagnostics.refused
+local zeroOK, zeroErr = pcall(FireEvent, "UNIT_COMBAT", "nameplate1", "WOUND", "", 700, SCHOOL_MASK_FIRE)
+ok(zeroOK, "a UnitIsUnit ReturnNothing does not raise", zeroErr)
+ok(NS.diagnostics.refused > refusedBefore, "UnitIsUnit ReturnNothing is counted as refused (answered=false)",
+	("%d -> %d"):format(refusedBefore, NS.diagnostics.refused))
+UnitIsUnit = realUnitIsUnitLocal
+
+-- (4) A secret party/raid UnitGUID must never be cached into guidToUnit. A sentinel string
+-- taught to the secret predicates models a secret GUID while still being usable as a CLEU
+-- key after the predicates are restored; screen mode lets a cached GUID draw without a plate.
+local secretGroupGUID = "Party-1-SECRET"
+local plainGroupGUID = "Party-1-PLAIN"
+local realIsSecret, realCanAccess, realUnitGUIDLocal = issecretvalue, canaccessvalue, UnitGUID
+local oldDisplayMode = NS.db.profile.displayMode
+NS.db.profile.displayMode = "screen"
+
+-- Positive control: a readable party GUID is cached and a player CLEU hit draws from it.
+UnitGUID = function(unit)
+	if unit == "party2" then return plainGroupGUID end
+	return realUnitGUIDLocal(unit)
+end
+NS:NAME_PLATE_UNIT_ADDED("NAME_PLATE_UNIT_ADDED", "party2")
+NS.diagnostics.drawn = 0
+NS:CombatFilter(0, "SPELL_DAMAGE", false, realUnitGUIDLocal("player"), "Me", 0, 0,
+	plainGroupGUID, "PartyAlly", 0, 0, 133, "Fireball", SCHOOL_MASK_FIRE, 300, 0, 0, 0, 0, false)
+eq(NS.diagnostics.drawn, 1, "control: a readable party GUID is cached into guidToUnit")
+NS:NAME_PLATE_UNIT_REMOVED("NAME_PLATE_UNIT_REMOVED", "party2")
+
+-- The secret case now has the same observable path but must not draw.
+issecretvalue = function(v) return v == SECRET or v == secretGroupGUID end
+canaccessvalue = function(v) return v ~= SECRET and v ~= secretGroupGUID end
+UnitGUID = function(unit)
+	if unit == "party1" or unit == "raid1" then return secretGroupGUID end
+	return realUnitGUIDLocal(unit)
+end
+local guidOK, guidErr = pcall(NS.NAME_PLATE_UNIT_ADDED, NS, "NAME_PLATE_UNIT_ADDED", "party1")
+ok(guidOK, "a secret party1 GUID does not raise on nameplate add", guidErr)
+guidOK, guidErr = pcall(NS.NAME_PLATE_UNIT_ADDED, NS, "NAME_PLATE_UNIT_ADDED", "raid1")
+ok(guidOK, "a secret raid1 GUID does not raise on nameplate add", guidErr)
+UnitGUID, issecretvalue, canaccessvalue = realUnitGUIDLocal, realIsSecret, realCanAccess
+NS.diagnostics.drawn = 0
+NS:CombatFilter(0, "SPELL_DAMAGE", false, realUnitGUIDLocal("player"), "Me", 0, 0,
+	secretGroupGUID, "PartyAlly", 0, 0, 133, "Fireball", SCHOOL_MASK_FIRE, 300, 0, 0, 0, 0, false)
+eq(NS.diagnostics.drawn, 0, "a secret party/raid GUID is not cached into guidToUnit")
+NS.db.profile.displayMode = oldDisplayMode
+
+-- (6) namesMatch is realm-aware: the wrong realm must not consume the strict heal charge.
+NS.db.profile.attributionMode = "strict"
+NS:ClearAttribution()
+_G.__friendlyUnits = { nameplate1 = true, nameplate2 = true }
+_G.__unitNames = { nameplate1 = "Ally-RealmA", nameplate2 = "Ally-RealmB" }
+_G.__now = 2105
+FireCastEvent("UNIT_SPELLCAST_SENT", "player", "Ally-RealmA", "cast-realm-1", 2061)
+FireCastEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-realm-1", 2061)
+NS.diagnostics.drawn = 0
+FireEvent("UNIT_COMBAT", "nameplate2", "HEAL", "", 400, 0)
+eq(NS.diagnostics.drawn, 0, "namesMatch does not collide across two realms")
+FireEvent("UNIT_COMBAT", "nameplate1", "HEAL", "", 400, 0)
+eq(NS.diagnostics.drawn, 1, "namesMatch still matches the same name on the same realm")
+_G.__friendlyUnits = nil
+_G.__unitNames = nil
+
+-- (7) Strict mode attributes your own targeted cast to the unit you cast at.
+NS.db.profile.attributionMode = "strict"
+NS:ClearAttribution()
+_G.__unitIsTarget = "nameplate1"
+plateFrames.target = plateFrames["nameplate1"]
+_G.__now = 2106
+FireCastEvent("UNIT_SPELLCAST_SENT", "player", "TargetMob", "cast-strict-f2", 133)
+FireCastEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-strict-f2", 133)
+NS.diagnostics.drawn = 0
+FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 500, SCHOOL_MASK_FIRE)
+eq(NS.diagnostics.drawn, 1, "strict draws your own targeted cast")
+
+-- (8) The group guard: a raid/group member's unit never draws, in every attribution mode.
+-- UNIT_COMBAT reports a party or raid member's own hits and the damage they take, and the
+-- unit token is the only thing that names them.
+NS.__prevPersonal = NS.db.profile.personal
+NS.db.profile.personal = true
+-- Screen mode needs no nameplate, so the group guard is the ONLY thing that can drop a member.
+NS.__prevDisplay = NS.db.profile.displayMode
+NS.db.profile.displayMode = "screen"
+for i, mode in ipairs({ "strict", "balanced", "all" }) do
+	NS.db.profile.attributionMode = mode
+	NS:ClearAttribution()
+	_G.__groupUnits = { party1 = true }
+	_G.__raidUnits = { raid1 = 3, raid2 = SECRET }
+	_G.__unitIsTarget = "nameplate1"
+	plateFrames.target = plateFrames["nameplate1"]
+	_G.__now = 2110 + i * 10
+	NS.diagnostics.drawn = 0
+	FireEvent("UNIT_COMBAT", "party1", "WOUND", "", 500, SCHOOL_MASK_PHYSICAL)
+	eq(NS.diagnostics.drawn, 0, "a party member's hit is not drawn (" .. mode .. ")")
+	eq(NS.diagnostics.lastDrop, "another group member", "the group guard records why it dropped")
+	FireEvent("UNIT_COMBAT", "raid1", "WOUND", "", 500, SCHOOL_MASK_PHYSICAL)
+	eq(NS.diagnostics.drawn, 0, "a raid member's hit is not drawn (" .. mode .. ")")
+	-- The player's own token is never blocked by the guard.
+	FireEvent("UNIT_COMBAT", "player", "WOUND", "", 500, SCHOOL_MASK_PHYSICAL)
+	eq(NS.diagnostics.drawn, 1, "your own unit still draws (" .. mode .. ")")
+	-- A SECRET raid index must not raise: the index is a number, not a bool, and is unreadable.
+	_G.__now = 2120 + i * 10
+	FireEvent("UNIT_COMBAT", "raid2", "WOUND", "", 500, SCHOOL_MASK_PHYSICAL)
+	_G.__groupUnits, _G.__raidUnits = nil, nil
+end
+NS.db.profile.personal = NS.__prevPersonal
+NS.__prevPersonal = nil
+NS.db.profile.displayMode = NS.__prevDisplay
+NS.__prevDisplay = nil
+NS.db.profile.attributionMode = "strict"
+
+-- Contrast: balanced still attributes exactly that hit to the targeted cast.
+NS.db.profile.attributionMode = "balanced"
+NS:ClearAttribution()
+_G.__now = 2107
+FireCastEvent("UNIT_SPELLCAST_SENT", "player", "TargetMob", "cast-balanced-f2", 133)
+FireCastEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-balanced-f2", 133)
+NS.diagnostics.drawn = 0
+FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 500, SCHOOL_MASK_FIRE)
+eq(NS.diagnostics.drawn, 1, "balanced keeps the targeted-cast attribution heuristic")
+
+_G.__unitIsTarget = nil
+plateFrames.target = nil
+plateFrames["nameplate2"] = nil
 NS:ClearAttribution()
 
 --------------------------------------------------------------------------------

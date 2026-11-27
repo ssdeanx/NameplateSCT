@@ -2,14 +2,14 @@
 
 **Your damage numbers, on the nameplate they actually landed on.**
 
-[![Version](https://img.shields.io/badge/version-1.70-FF8D0A?style=for-the-badge)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.71-FF8D0A?style=for-the-badge)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-3DA639?style=for-the-badge)](LICENSE)
 [![Lua](https://img.shields.io/badge/Lua-5.1-2C2D72?style=for-the-badge)](https://www.lua.org/)
 [![Clients](https://img.shields.io/badge/WoW-Retail%20%7C%20Classic%20%7C%20Forever-4A90D9?style=for-the-badge)](#-compatibility)
-[![Checks](https://img.shields.io/badge/offline%20checks-364%20passing-3DA639?style=for-the-badge)](Tests/run.sh)
+[![Checks](https://img.shields.io/badge/offline%20checks-402%20passing-3DA639?style=for-the-badge)](Tests/run.sh)
 [![Discord](https://img.shields.io/badge/Discord-Join%20the%20server-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/xJBnDmv59)
 
-**Version 1.70** · MIT · Lua 5.1 · Retail / Classic / Forever · 364 offline checks
+**Version 1.71** · MIT · Lua 5.1 · Retail / Classic / Forever · 402 offline checks
 
 <img src="https://media.forgecdn.net/attachments/2211/911/image-png.png" width="100%" alt="NameplateSCT">
 
@@ -407,7 +407,7 @@ A four-gate offline verification suite: `wowlua_ls`, `luacheck`, a 364-check Lua
 ```bash
 wowlua_ls check .                          # client-aware diagnostics
 luacheck NameplateSCT.lua Options/ Tests/  # style
-bash Tests/run.sh                          # 364 checks
+bash Tests/run.sh                          # 402 checks
 ```
 
 The addon targets Lua 5.1. Every TOC declares its own interface; the client picks the file. Tests
