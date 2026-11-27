@@ -337,8 +337,9 @@ audit and the window itself.
 checks that every key has a control, that each control writes exactly that key, and that the addon
 reads every key.
 
-🚫 **No diagnostic suppressions** — the addon is checked with `wowlua_ls` (WoW client types),
-with no errors or warnings. `luacheck` is not used.
+🚫 **No diagnostic suppressions** — iteration uses `lsp_symbols` for navigation and per-file
+`lsp_diagnostics` after each Lua edit. The final whole-addon gate is `wowlua_ls check .`, with no
+errors or warnings. `luacheck` is not used.
 
 ## 💬 Support
 
@@ -403,8 +404,15 @@ WoW-aware diagnostics.
 
 ## 🛠️ Development
 
+Use `lsp_symbols` to outline a file and locate code, then call `lsp_diagnostics` immediately after
+each edited Lua file. That per-file LSP loop is the fast iteration path; do not repeatedly run the
+full `wowlua_ls` scan after every small edit. File outlines include local functions that a
+workspace-wide symbol query may miss.
+
+Once the code is stable, run the final gates:
+
 ```bash
-wowlua_ls check .                          # client-aware diagnostics
+wowlua_ls check .                          # final whole-addon diagnostics
 bash Tests/run.sh                          # 406 runtime checks
 shopt -s globstar nullglob
 luac5.1 -p **/*.lua                        # syntax for addon, tests, and vendored libraries

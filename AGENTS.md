@@ -5,19 +5,32 @@ Orientation for any agent or automation session working in this repository.
 NameplateSCT — a World of Warcraft addon that draws scrolling combat text on nameplates or a
 screen area. Version 1.72. Read `CHANGELOG.md` first: its newest entry is the current state.
 
-## 1. Offline verification (no game client needed)
+## 1. Verification workflow (LSP-first)
+
+During implementation, use the language server as the fast inner loop:
+
+1. Call `lsp_symbols` on the target file to get its outline, then read only the relevant ranges.
+   File outlines include local functions; a workspace symbol query may not index locals.
+2. After each edited Lua file, call `lsp_diagnostics` on that same file immediately.
+3. Fix every reported error or warning, or explicitly investigate it, before moving on. Never
+   suppress a diagnostic to make the check quiet.
+4. Repeat only for files changed in the task. Do **not** run `wowlua_ls check .` after every small
+   edit; the full scan is the final whole-addon gate, not the per-file iteration tool.
+
+### Final offline gates (no game client needed)
 
 | Command | Proves | Expected |
 | :--- | :--- | :--- |
-| `wowlua_ls check .` | full diagnostic pass | `No errors or warnings` (12 files, 47 library files skipped) |
+| `wowlua_ls check .` | final whole-addon diagnostic pass | `No errors or warnings` (12 files, 47 library files skipped) |
 | `bash Tests/run.sh` | runtime behaviour | `406 checks, 0 failed` |
-| `luac5.1 -p <file>` | syntax per file | silent |
+| `luac5.1 -p <file>` | syntax per changed file, or all Lua files for release | silent |
 
-Run all three before claiming a change works. `luacheck` is intentionally not part of this
-addon's verification path; use the WoW-aware `wowlua_ls` diagnostics instead. A red gate is never
-"done".
+Run all three once the code is stable and before claiming a change works. `luacheck` is
+intentionally not part of this addon's verification path. If per-file LSP diagnostics and the
+final full check disagree, re-check both and investigate the discrepancy; never assume either
+silence or a warning is authoritative without tracing it. A red gate is never "done".
 
-## 2. Using wowlua_ls standalone
+## 2. Using wowlua_ls for the final whole-addon gate
 
 Binary: `/home/sam/wowlua-ls/target/release/wowlua_ls` (built from the v0.36.0 source checkout;
 that checkout's `.git` is read-only, so `git fetch` fails — it cannot self-update).

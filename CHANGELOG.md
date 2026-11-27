@@ -22,7 +22,10 @@
 - **Synchronized `README.md` and `AGENTS.md`.** Both now report version 1.72 and the current
   406-check runtime result. The documented verification path is `wowlua_ls`, the Lua 5.1 runtime
   harness and `luac5.1`; `luacheck` is not part of this release check.
-- **Verification passed.** `wowlua_ls check .` reports no errors or warnings across 12 addon files
+- **Made the development loop LSP-first (`AGENTS.md`, `README.md`).** Use `lsp_symbols` to locate
+  code and `lsp_diagnostics` immediately after each edited Lua file; reserve `wowlua_ls check .`
+  for the final whole-addon gate instead of repeatedly running the slow full scan per edit.
+- **Full-gate verification passed.** `wowlua_ls check .` reports no errors or warnings across 12 addon files
   (47 vendored library files skipped), all 60 repository Lua files parse with Lua 5.1, and
   `bash Tests/run.sh` reports 406 checks with 0 failures.
 
