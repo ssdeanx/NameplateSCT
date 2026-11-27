@@ -1,5 +1,31 @@
 # NameplateSCT
 
+## [1.72] (2026-11-27)
+
+### Analyzer correctness and defensive widget handling
+
+- **Typed the optional Masque group on the addon frame (`NameplateSCT.lua`).** The frame now has
+  an explicit `NameplateSCTFrame` type with an `MSQGroup` field, so `wowlua_ls` can verify the
+  `AddButton`, `RemoveButton` and `ReSkin` calls without diagnostic suppression. This is a type-only
+  change; the Masque integration still initializes only when Masque is present.
+- **Declared the shared selection-menu state (`Options/Widgets.lua`).** `selectMenu`,
+  `selectCatcher` and `selectMenuRows` now have explicit addon-field types for static analysis.
+- **Guarded button-label painting (`Options/Widgets.lua`).** `PaintButtonState` resolves the button
+  and label through nil-safe locals before recoloring, so a missing button or label cannot raise
+  while a widget is being refreshed.
+
+### Release metadata and offline verification
+
+- **Bumped all seven `NameplateSCT*.toc` files to 1.72.** No Lua file contains a hard-coded addon
+  release version: `Options/Settings.lua` reads the active TOC's `Version` metadata, so the seven
+  TOC edits update every in-game version label without duplicating the value in Lua.
+- **Synchronized `README.md` and `AGENTS.md`.** Both now report version 1.72 and the current
+  406-check runtime result. The documented verification path is `wowlua_ls`, the Lua 5.1 runtime
+  harness and `luac5.1`; `luacheck` is not part of this release check.
+- **Verification passed.** `wowlua_ls check .` reports no errors or warnings across 12 addon files
+  (47 vendored library files skipped), all 60 repository Lua files parse with Lua 5.1, and
+  `bash Tests/run.sh` reports 406 checks with 0 failures.
+
 ## [1.71] (2026-11-18)
 
 ### Restricted-client correctness: secret cast targets, refused comparisons, player-only attribution

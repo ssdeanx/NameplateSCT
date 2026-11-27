@@ -6,6 +6,10 @@
 -- 12px row padding. Deliberately self-contained (no AceGUI, no SetBackdrop, no
 -- retail-only menu API) so the same code path runs on Era through Midnight.
 
+---@class NameplateSCT
+---@field selectMenu Frame?
+---@field selectCatcher Button?
+---@field selectMenuRows table?
 local NS = _G.NameplateSCT
 if not NS then return end
 
@@ -189,7 +193,8 @@ end
 
 local function PaintButtonState(button, color, textColor)
 	W.Recolor(button, color)
-	if button.label then button.label:SetTextColor(rgb(textColor or C.text)) end
+	local label = button and button.label
+	if label then label:SetTextColor(rgb(textColor or C.text)) end
 end
 
 function W.Button(parent, label, width, height, onClick, style)

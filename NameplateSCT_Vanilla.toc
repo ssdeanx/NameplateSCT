@@ -1,5 +1,5 @@
 ## Interface: 11509
-## Version: 1.71
+## Version: 1.72
 ## Title: NameplateSCT
 ## Author: AcidBomb
 ## SavedVariables: NameplateSCTDB

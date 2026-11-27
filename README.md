@@ -2,14 +2,14 @@
 
 **Your damage numbers, on the nameplate they actually landed on.**
 
-[![Version](https://img.shields.io/badge/version-1.71-FF8D0A?style=for-the-badge)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.72-FF8D0A?style=for-the-badge)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-3DA639?style=for-the-badge)](LICENSE)
 [![Lua](https://img.shields.io/badge/Lua-5.1-2C2D72?style=for-the-badge)](https://www.lua.org/)
 [![Clients](https://img.shields.io/badge/WoW-Retail%20%7C%20Classic%20%7C%20Forever-4A90D9?style=for-the-badge)](#-compatibility)
-[![Checks](https://img.shields.io/badge/offline%20checks-402%20passing-3DA639?style=for-the-badge)](Tests/run.sh)
+[![Checks](https://img.shields.io/badge/offline%20checks-406%20passing-3DA639?style=for-the-badge)](Tests/run.sh)
 [![Discord](https://img.shields.io/badge/Discord-Join%20the%20server-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/xJBnDmv59)
 
-**Version 1.71** · MIT · Lua 5.1 · Retail / Classic / Forever · 402 offline checks
+**Version 1.72** · MIT · Lua 5.1 · Retail / Classic / Forever · 406 offline checks
 
 <img src="https://media.forgecdn.net/attachments/2211/911/image-png.png" width="100%" alt="NameplateSCT">
 
@@ -56,20 +56,18 @@ plate — and an optional screen area for when you play without nameplates.
 
 🧹 **No clutter** — one self-contained addon; libraries are vendored, no external dependencies.
 
-## 🆕 What's new in 1.70
+## 🆕 What's new in 1.72
 
-Four animation styles, all built on the settings you already have.
+A maintenance release focused on WoW-aware static analysis and defensive widget handling.
 
-| Style | Motion |
-| :--- | :--- |
-| **Arc** | Rises and sweeps out to one side, easing to a stop. |
-| **Sway** | Rises while drifting out to one side and back to centre. |
-| **Wave** | Rises while oscillating through two lateral passes. |
-| **Classic** | A straight, linear rise — the classic floating-combat-text float. |
-
-They are ordinary values in the animation list, so they appear for every hit type — outgoing,
-on-you and healing — and they use **Animation speed** for their duration, plus the same alpha,
-offsets, jitter, strata, icons and sizing as every other style. No new settings, no migration.
+- **Masque integration is fully typed.** `wowlua_ls` can now verify the optional icon-group
+  `AddButton`, `RemoveButton` and `ReSkin` calls without suppressing diagnostics.
+- **Selection menus have explicit shared-state types**, and button-label painting now tolerates a
+  missing button or label instead of raising during a refresh.
+- **All seven client TOCs report 1.72.** The in-game About page and sidebar read that metadata
+  directly, so there is no duplicated release-version literal in Lua.
+- **Verification is current:** no `wowlua_ls` errors or warnings, all 60 Lua files parse with Lua
+  5.1, and the runtime harness passes 406 checks. `luacheck` is not used.
 
 ## 🧩 Compatibility
 
@@ -331,7 +329,7 @@ Most players want **Fountain** for abilities and **Vertical Up** for crits, whic
 
 ## 🧪 Quality
 
-🧪 **364 offline checks** drive real events through the combat path: event source, secret values,
+🧪 **406 offline checks** drive real events through the combat path: event source, secret values,
 de-duplication, misses, thresholds, off-target styling, the shadow, the preview, the settings
 audit and the window itself.
 
@@ -339,8 +337,8 @@ audit and the window itself.
 checks that every key has a control, that each control writes exactly that key, and that the addon
 reads every key.
 
-🚫 **No diagnostic suppressions** — the addon is checked with `wowlua_ls` (WoW client types) and
-`luacheck`, both clean.
+🚫 **No diagnostic suppressions** — the addon is checked with `wowlua_ls` (WoW client types),
+with no errors or warnings. `luacheck` is not used.
 
 ## 💬 Support
 
@@ -399,15 +397,17 @@ shadow, off-target styling, spell icons (Masque-skinned), filters and profiles.
 
 Four extra animation styles — Arc, Sway, Wave and Classic — on top of the original set.
 
-A four-gate offline verification suite: `wowlua_ls`, `luacheck`, a 364-check Lua harness and
-`luac5.1`.
+A three-gate offline verification suite: `wowlua_ls`, a 406-check Lua 5.1 runtime harness and
+`luac5.1` syntax checks. `luacheck` is intentionally not used; `wowlua_ls` supplies the
+WoW-aware diagnostics.
 
 ## 🛠️ Development
 
 ```bash
 wowlua_ls check .                          # client-aware diagnostics
-luacheck NameplateSCT.lua Options/ Tests/  # style
-bash Tests/run.sh                          # 402 checks
+bash Tests/run.sh                          # 406 runtime checks
+shopt -s globstar nullglob
+luac5.1 -p **/*.lua                        # syntax for addon, tests, and vendored libraries
 ```
 
 The addon targets Lua 5.1. Every TOC declares its own interface; the client picks the file. Tests

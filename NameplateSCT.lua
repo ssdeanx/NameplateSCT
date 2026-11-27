@@ -15,9 +15,12 @@ local AceLocale = assert(LibStub("AceLocale-3.0"), "NameplateSCT requires AceLoc
 local L = AceLocale:GetLocale("NameplateSCT")
 local MSQ = LibStub("Masque", true)
 
+---@class NameplateSCTFrame : Frame
+---@field MSQGroup any
+
 ---@class NameplateSCT : AceAddon-3.0, AceConsole-3.0, AceEvent-3.0
 ---@field db any
----@field frame Frame
+---@field frame NameplateSCTFrame
 ---@field W any palette and widget helpers, installed by Options/Widgets.lua
 ---@field OpenDashboard (fun(self: NameplateSCT))? installed by Options/Settings.lua
 local NameplateSCT = AceAddon:NewAddon("NameplateSCT", "AceConsole-3.0", "AceEvent-3.0")
@@ -26,7 +29,9 @@ local NameplateSCT = AceAddon:NewAddon("NameplateSCT", "AceConsole-3.0", "AceEve
 -- _G.NameplateSCT, so without this line both modules return at their first statement: no
 -- palette, no dashboard, and /nsct silently falls through to the Blizzard AddOns panel.
 _G.NameplateSCT = NameplateSCT
-NameplateSCT.frame = CreateFrame("Frame", nil, UIParent)
+local addonFrame = CreateFrame("Frame", nil, UIParent)
+---@cast addonFrame NameplateSCTFrame
+NameplateSCT.frame = addonFrame
 
 -------------------
 -- COMPATIBILITY --
@@ -363,7 +368,6 @@ local inversePositions = {
 -- DB --
 --------
 if MSQ then
-	---@type any
 	NameplateSCT.frame.MSQGroup = MSQ:Group("NameplateSCT")
 end
 
