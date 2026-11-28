@@ -300,6 +300,9 @@ function UnitAttackSpeed(unit)
 	if unit == "player" then
 		return _G.__playerAttackSpeed or 2.0, _G.__playerOffhandSpeed
 	end
+	if unit == "pet" and _G.__petAttackSpeed then
+		return _G.__petAttackSpeed
+	end
 	return nil, nil
 end
 -- CVars are a table now: the Blizzard combat-text family is steered, restored and checked by
@@ -2880,6 +2883,304 @@ if finalTick and plateFrames["nameplate1"] then
 		"sway actually moves the number sideways",
 		swayedFontString and swayedFontString._point and tostring(swayedFontString._point[2]))
 end
+
+--------------------------------------------------------------------------------
+-- On-hit procs: Windfury extra attacks, paladin seal damage and weapon enchant procs are
+-- spell hits with no cast behind them. They only exist because your swing landed, so strict
+-- mode admits them inside that swing's window and nowhere else.
+--------------------------------------------------------------------------------
+
+NS.db.profile.displayMode = "nameplates"
+NS.db.profile.attributionMode = "strict"
+NS:ClearAttribution()
+_G.__playerAttackSpeed = 2.0
+_G.__unitIsTarget = "nameplate1"
+plateFrames.target = plateFrames["nameplate1"]
+-- A second unit token that resolves to the same plate: that is what the client's per-alias
+-- repeat of one hit looks like from here.
+plateFrames["nameplate9"] = plateFrames["nameplate1"]
+FireEvent("PLAYER_ENTER_COMBAT")
+NS.diagnostics.drawn = 0
+
+_G.__now = 3000.0
+FireEvent("PLAYER_SWING", 2.0, 0)
+FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 150, SCHOOL_MASK_PHYSICAL)
+eq(NS.diagnostics.drawn, 1, "the white swing draws before its procs")
+
+-- One Windfury proc is two extra attacks, and each hit arrives once per alias of the unit, so
+-- the second extra attack must draw while both alias repeats must not.
+_G.__now = 3000.02
+createdFontStrings = {}
+local procOK, procErr = pcall(FireEvent, "UNIT_COMBAT", "nameplate1", "SPELL", "", 220, SCHOOL_MASK_NATURE)
+ok(procOK, "a Windfury-style proc does not raise", procErr)
+eq(NS.diagnostics.drawn, 2, "the first extra attack of a Windfury proc draws")
+local procFS = _G.__lastNumberFontString
+ok(procFS and procFS._textColor and procFS._textColor[3] < 0.01,
+	"a proc draws as an ability (yellow), not as a white swing")
+
+local duplicatesBefore = NS.diagnostics.duplicates
+_G.__now = 3000.025
+FireEvent("UNIT_COMBAT", "nameplate9", "SPELL", "", 220, SCHOOL_MASK_NATURE)
+eq(NS.diagnostics.drawn, 2, "the alias repeat of that hit draws nothing")
+eq(NS.diagnostics.duplicates, duplicatesBefore + 1, "the alias repeat is counted as a duplicate")
+
+_G.__now = 3000.06
+createdFontStrings = {}
+FireEvent("UNIT_COMBAT", "nameplate1", "SPELL", "", 215, SCHOOL_MASK_NATURE)
+eq(NS.diagnostics.drawn, 3, "the second extra attack of the same proc draws")
+_G.__now = 3000.065
+FireEvent("UNIT_COMBAT", "nameplate9", "SPELL", "", 215, SCHOOL_MASK_NATURE)
+eq(NS.diagnostics.drawn, 3, "the alias repeat of the second extra attack draws nothing")
+
+-- A fresh swing, then three procs from the same token: the cap allows three per swing.
+_G.__now = 3010.0
+FireEvent("PLAYER_SWING", 2.0, 0)
+FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 150, SCHOOL_MASK_PHYSICAL)
+eq(NS.diagnostics.drawn, 4, "the next white swing draws on the beat")
+_G.__now = 3010.02
+FireEvent("UNIT_COMBAT", "nameplate1", "SPELL", "", 90, SCHOOL_MASK_HOLY)
+eq(NS.diagnostics.drawn, 5, "a seal proc on the same swing draws")
+_G.__now = 3010.04
+FireEvent("UNIT_COMBAT", "nameplate1", "SPELL", "", 88, SCHOOL_MASK_HOLY)
+eq(NS.diagnostics.drawn, 6, "a second proc of the same swing draws")
+-- A proc counts only where your auto attack lands.
+plateFrames["nameplate2"] = plateFrames["nameplate2"] or CreateFrame("Frame", "Plate2")
+_G.__now = 3010.06
+FireEvent("UNIT_COMBAT", "nameplate2", "SPELL", "", 84, SCHOOL_MASK_HOLY)
+eq(NS.diagnostics.drawn, 6, "a proc on an off-target plate is not yours")
+
+-- The budget is exactly a Windfury proc's two extra attacks, so a third hit in the window can
+-- only be a stranger's.
+_G.__now = 3010.07
+FireEvent("UNIT_COMBAT", "nameplate1", "SPELL", "", 84, SCHOOL_MASK_HOLY)
+eq(NS.diagnostics.drawn, 6, "the per-swing proc cap stops a third number")
+
+-- The window itself is 0.10 s. On a fresh swing with no procs admitted yet, a hit at 0.25 s is
+-- refused on the window alone — not on the cap.
+_G.__now = 3020.0
+FireEvent("PLAYER_SWING", 2.0, 0)
+FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 150, SCHOOL_MASK_PHYSICAL)
+eq(NS.diagnostics.drawn, 7, "the window-test swing draws its white hit")
+_G.__now = 3020.05
+FireEvent("UNIT_COMBAT", "nameplate1", "SPELL", "", 84, SCHOOL_MASK_HOLY)
+eq(NS.diagnostics.drawn, 8, "a proc 0.05 s after the swing is admitted")
+_G.__now = 3020.25
+FireEvent("UNIT_COMBAT", "nameplate1", "SPELL", "", 84, SCHOOL_MASK_HOLY)
+eq(NS.diagnostics.drawn, 8, "a proc 0.25 s after the swing is outside the window")
+
+-- The strict promise is unchanged: a spell hit with no swing behind it is somebody else's.
+_G.__now = 3030.0
+FireEvent("UNIT_COMBAT", "nameplate1", "SPELL", "", 400, SCHOOL_MASK_FIRE)
+eq(NS.diagnostics.drawn, 8, "a spell hit with no swing behind it stays refused")
+eq(NS.diagnostics.lastDrop, "not your damage", "the refusal is recorded")
+
+-- With no auto attack running there is no proc window at all.
+FireEvent("PLAYER_LEAVE_COMBAT")
+NS:ClearAttribution()
+_G.__now = 3035.0
+FireEvent("UNIT_COMBAT", "nameplate1", "SPELL", "", 400, SCHOOL_MASK_FIRE)
+eq(NS.diagnostics.drawn, 8, "with no auto attack there is no proc window")
+
+-- A swing the client never reported (the attack-speed beat inferred it) authorises its white hit
+-- but never a proc: only the swing timer says the swing was yours.
+NS:ClearAttribution()
+FireEvent("PLAYER_ENTER_COMBAT")
+_G.__now = 3040.0
+FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 150, SCHOOL_MASK_PHYSICAL)
+eq(NS.diagnostics.drawn, 8, "a white hit with no pending swing stamp is refused once the client reports swings")
+local procsBefore = NS.diagnostics.procs
+_G.__now = 3040.02
+FireEvent("UNIT_COMBAT", "nameplate1", "SPELL", "", 120, SCHOOL_MASK_NATURE)
+eq(NS.diagnostics.drawn, 8, "a proc is not admitted without the client's own swing stamp")
+eq(NS.diagnostics.procs, procsBefore, "no proc was counted")
+
+-- The white-swing window is 0.20 s too: in a raid, a stray swing a quarter of a second after your
+-- own must not claim a number.
+NS:ClearAttribution()
+FireEvent("PLAYER_ENTER_COMBAT")
+_G.__now = 3050.0
+FireEvent("PLAYER_SWING", 2.0, 0)
+_G.__now = 3050.05
+_G.__drawnBeforeSwingWindow = NS.diagnostics.drawn
+FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 150, SCHOOL_MASK_PHYSICAL)
+eq(NS.diagnostics.drawn, _G.__drawnBeforeSwingWindow + 1, "a hit 0.05 s after your swing stamp is yours")
+_G.__now = 3050.50
+FireEvent("PLAYER_SWING", 2.0, 0)
+_G.__now = 3050.75
+FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 150, SCHOOL_MASK_PHYSICAL)
+eq(NS.diagnostics.drawn, _G.__drawnBeforeSwingWindow + 1, "a hit 0.25 s after your swing stamp is not yours")
+
+-- A stamp authorises only the kind of attack that produced it: 2 is Ranged, 0/1 are MainHand and
+-- OffHand. An Auto Shot stamp must not consume a melee hit, and a melee stamp must not consume a
+-- ranged shot; the mismatched stamp stays pending for its real owner.
+NS:ClearAttribution()
+FireEvent("PLAYER_ENTER_COMBAT")
+_G.__now = 3060.0
+FireEvent("PLAYER_SWING", 2.0, 2) -- Ranged
+_G.__now = 3060.03
+_G.__drawnBeforeKind = NS.diagnostics.drawn
+FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 150, SCHOOL_MASK_PHYSICAL)
+eq(NS.diagnostics.drawn, _G.__drawnBeforeKind, "a Ranged stamp does not authorise a melee hit")
+_G.__now = 3060.06
+FireEvent("UNIT_COMBAT", "nameplate1", "RANGE", "", 210, SCHOOL_MASK_PHYSICAL)
+eq(NS.diagnostics.drawn, _G.__drawnBeforeKind + 1, "the Ranged stamp still authorises the ranged shot")
+_G.__now = 3060.09
+FireEvent("UNIT_COMBAT", "nameplate1", "RANGE", "", 205, SCHOOL_MASK_PHYSICAL)
+eq(NS.diagnostics.drawn, _G.__drawnBeforeKind + 1, "one Ranged stamp authorises one shot")
+
+_G.__now = 3061.0
+FireEvent("PLAYER_SWING", 2.0, 0) -- MainHand
+_G.__now = 3061.03
+FireEvent("UNIT_COMBAT", "nameplate1", "RANGE", "", 210, SCHOOL_MASK_PHYSICAL)
+eq(NS.diagnostics.drawn, _G.__drawnBeforeKind + 1, "a melee stamp does not authorise a ranged shot")
+_G.__now = 3061.09
+FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 150, SCHOOL_MASK_PHYSICAL)
+eq(NS.diagnostics.drawn, _G.__drawnBeforeKind + 2, "the melee stamp still authorises the melee hit")
+
+-- The latency probe narrows both swing windows in game and restores them, so the experiment can be
+-- run from the dashboard without a code change.
+NS:ClearAttribution()
+FireEvent("PLAYER_ENTER_COMBAT")
+_G.__now = 3070.0
+NS:SetSwingProbe("tight")
+_G.__probeDrawn = NS.diagnostics.drawn
+FireEvent("PLAYER_SWING", 2.0, 0)
+_G.__now = 3070.08
+FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 150, SCHOOL_MASK_PHYSICAL)
+eq(NS.diagnostics.drawn, _G.__probeDrawn, "the tight probe refuses a hit 0.08 s after the stamp")
+NS:SetSwingProbe("normal")
+_G.__now = 3071.0
+FireEvent("PLAYER_SWING", 2.0, 0)
+_G.__now = 3071.08
+FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 150, SCHOOL_MASK_PHYSICAL)
+eq(NS.diagnostics.drawn, _G.__probeDrawn + 1, "restoring the shipping window draws that hit again")
+
+-- The pet interval follows the pet's own attack speed where the client reports it, so a slow pet
+-- cannot be flooded with somebody else's hits on its target.
+NS:ClearAttribution()
+_G.__hasPet = true
+_G.__unitIsPetTarget = "nameplate2"
+_G.__petAttackSpeed = 2.0
+_G.__now = 3080.0
+NS.diagnostics.drawn = 0
+FireEvent("UNIT_COMBAT", "nameplate2", "WOUND", "", 110, SCHOOL_MASK_PHYSICAL)
+eq(NS.diagnostics.drawn, 1, "the first pet hit anchors the pet interval")
+_G.__now = 3081.2
+FireEvent("UNIT_COMBAT", "nameplate2", "WOUND", "", 110, SCHOOL_MASK_PHYSICAL)
+eq(NS.diagnostics.drawn, 1, "a hit inside the pet's own attack period is refused")
+_G.__now = 3081.9
+FireEvent("UNIT_COMBAT", "nameplate2", "WOUND", "", 110, SCHOOL_MASK_PHYSICAL)
+eq(NS.diagnostics.drawn, 2, "the pet's next swing after its period draws")
+_G.__petAttackSpeed = nil
+_G.__hasPet = nil
+_G.__unitIsPetTarget = nil
+NS:ClearAttribution()
+
+-- A direct heal lands with its cast, so strict matches it inside 0.8 s; the HoT tail admits about
+-- one number per HoT tick instead of drawing every heal a shared recipient takes for 12 s.
+_G.__friendlyUnits = { nameplate1 = true }
+_G.__now = 3090.0
+_G.__unitIsTarget = "nameplate1"
+plateFrames.target = plateFrames["nameplate1"]
+NS.diagnostics.drawn = 0
+castAt("nameplate1", 774) -- Rejuvenation
+_G.__now = 3090.10
+FireEvent("UNIT_COMBAT", "nameplate1", "HEAL", "", 300, 0)
+eq(NS.diagnostics.drawn, 1, "the direct heal draws on its own cast")
+_G.__now = 3090.30
+FireEvent("UNIT_COMBAT", "nameplate1", "HEAL", "", 90, 0)
+eq(NS.diagnostics.drawn, 2, "the HoT's first tick draws from the tail")
+_G.__now = 3090.60
+FireEvent("UNIT_COMBAT", "nameplate1", "HEAL", "", 90, 0)
+eq(NS.diagnostics.drawn, 2, "another heal inside the HoT tick interval is refused")
+_G.__now = 3092.40
+FireEvent("UNIT_COMBAT", "nameplate1", "HEAL", "", 90, 0)
+eq(NS.diagnostics.drawn, 3, "the next HoT tick after the interval draws")
+_G.__friendlyUnits = nil
+_G.__unitIsTarget = nil
+plateFrames.target = nil
+NS:ClearAttribution()
+
+--------------------------------------------------------------------------------
+-- A weapon ability rides your next swing and consumes it. The ability's number is the spell hit;
+-- the client's separate report of that swing is the converted swing and must draw nothing.
+--------------------------------------------------------------------------------
+
+NS.db.profile.attributionMode = "strict"
+NS:ClearAttribution()
+-- clearAttributionState() resets the auto-attack flags with the cast windows, so re-enter.
+FireEvent("PLAYER_ENTER_COMBAT")
+_G.__unitIsTarget = "nameplate1"
+plateFrames.target = plateFrames["nameplate1"]
+NS.diagnostics.drawn = 0
+_G.__now = 3100.0
+castAt("nameplate1", 2973) -- Raptor Strike
+_G.__now = 3100.4
+createdFontStrings = {}
+FireEvent("UNIT_COMBAT", "nameplate1", "SPELL", "", 180, SCHOOL_MASK_PHYSICAL)
+eq(NS.diagnostics.drawn, 1, "the Raptor Strike hit draws as the spell")
+local raptorFS = _G.__lastNumberFontString
+ok(raptorFS and raptorFS._textColor and raptorFS._textColor[3] < 0.01,
+	"the Raptor Strike number takes the ability colour, not the white swing colour")
+
+_G.__now = 3100.41
+FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 5, SCHOOL_MASK_PHYSICAL)
+eq(NS.diagnostics.drawn, 1, "the converted swing draws no number")
+eq(NS.diagnostics.lastDrop, "swing converted by an ability", "the converted swing is recorded as such")
+
+-- Once the ability has landed, the next swing is a real white hit again.
+_G.__now = 3102.0
+FireEvent("PLAYER_SWING", 2.0, 0)
+_G.__now = 3102.05
+FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 160, SCHOOL_MASK_PHYSICAL)
+eq(NS.diagnostics.drawn, 2, "the next white swing draws again after the ability landed")
+
+-- A plain offensive cast converts nothing: the white swing stays white.
+NS:ClearAttribution()
+FireEvent("PLAYER_ENTER_COMBAT")
+castAt("nameplate1", 133)
+_G.__now = 3110.2
+FireEvent("PLAYER_SWING", 2.0, 0)
+_G.__now = 3110.25
+FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 170, SCHOOL_MASK_PHYSICAL)
+eq(NS.diagnostics.drawn, 3, "a plain cast leaves your white swing alone")
+
+--------------------------------------------------------------------------------
+-- A zero amount is never damage: the client reports the swing an ability converted with no number
+-- of its own, and Blizzard's own floating text drops those too.
+--------------------------------------------------------------------------------
+
+NS:ClearAttribution()
+FireEvent("PLAYER_ENTER_COMBAT")
+local drawnBeforeZero = NS.diagnostics.drawn
+_G.__now = 3200.0
+FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 0, SCHOOL_MASK_PHYSICAL)
+eq(NS.diagnostics.drawn, drawnBeforeZero, "a zero-amount unit-combat hit does not draw")
+eq(NS.diagnostics.lastDrop, "zero damage", "the zero is recorded as such")
+
+NS:DamageEvent("Creature-0-1-2-3-4", "Raptor Strike", 0, 0, SCHOOL_MASK_PHYSICAL, false, 2973, 0, "showSpellDamage")
+eq(NS.diagnostics.drawn, drawnBeforeZero, "a zero-amount combat-log hit does not draw")
+
+-- A fully absorbed hit keeps its whole value in `absorbed`, so it is information, not a zero.
+local realUnitGUIDZero = UnitGUID
+UnitGUID = function(unit)
+	if unit == "nameplate1" then return "Creature-0-1-2-3-4" end
+	return realUnitGUIDZero(unit)
+end
+NS:NAME_PLATE_UNIT_ADDED("NAME_PLATE_UNIT_ADDED", "nameplate1")
+UnitGUID = realUnitGUIDZero
+_G.__now = 3201.0
+NS:DamageEvent("Creature-0-1-2-3-4", "Fireball", 0, 0, SCHOOL_MASK_FIRE, false, 133, 250, "showSpellDamage")
+eq(NS.diagnostics.drawn, drawnBeforeZero + 1, "a fully absorbed hit still draws its absorbed value")
+
+FireEvent("PLAYER_LEAVE_COMBAT")
+NS:ClearAttribution()
+_G.__unitIsTarget = nil
+plateFrames.target = nil
+plateFrames["nameplate2"] = nil
+plateFrames["nameplate9"] = nil
+_G.__playerAttackSpeed = nil
+NS.db.profile.attributionMode = "strict"
 
 --------------------------------------------------------------------------------
 

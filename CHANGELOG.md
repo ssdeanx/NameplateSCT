@@ -1,5 +1,170 @@
 # NameplateSCT
 
+## [1.73] (2026-11-28)
+
+### Attribution is gated on evidence the client fired for you
+
+On Forever the only per-hit damage source is `UNIT_COMBAT`, and its payload is
+`unitTarget, event, flagText, amount, schoolMask` — the **victim**, with no attacker field anywhere
+in it. `C_CombatLog.GetCurrentEventInfo` is not in the public namespace, the `C_CombatLogSecure` copy
+is `Environment = "SecureOnly"`, and `C_DamageMeter`'s `sourceGUID` lives on
+`DamageMeterCombatSource`, a per-session aggregate rather than a hit. On the combat-log clients the
+check is exact (`playerGUID == sourceGUID` in `CombatFilter`); on Forever the only thing that can
+prove a number is yours is an event the client fired for *you*.
+
+This release makes that the rule for every attributable source, and tightens the sources that
+cannot be proven at all. In a 20–40-man raid every melee and every healer is on the same target, so
+these are exactly the moments that decide whether a stranger's number lands on your plate.
+
+### On-hit procs draw, on your own swing
+
+Windfury extra attacks, paladin seal damage and weapon enchant procs never drew: every admission
+rule needs a cast, an aura, an AoE window, a pet target or a swing of your own, and a proc has none
+of them. A physical proc reached the swing rule but lost the race for the single swing token; a holy
+proc (a seal hit) never reached it at all, because that rule only considers physical damage.
+
+- **New Priority 4b in `isYourDamageOrMiss`.** A hit on your current target, while your auto attack
+  is running, inside `SWING_WINDOW.PROC` (0.10 s) of your own swing, is admitted when it is a spell
+  action or a non-physical school, up to `SWING_WINDOW.MAX_PROC_HITS` (2) per swing.
+- **The window is opened only by `C_SwingTimer`'s `PLAYER_SWING`** — the one signal that says the
+  swing was yours — and never by the inferred attack-speed beat.
+- **The budget is exactly a Windfury proc.** Two extra attacks per proc, so two numbers; a third in
+  that window could only be another player's proc.
+- **Both extra attacks draw.** The per-alias duplicate collapse now compares the unit token as well
+  as the action: a hit is reported once per token that names the same mob, so an alias repeat always
+  arrives from a *different* token while the second extra attack arrives from the token just
+  accepted. Alias repeats are still collapsed and still counted in the dashboard's `duplicates`.
+- **A proc is not an auto attack.** It draws with the ability animation and the school colour of the
+  damage it dealt, and a plain physical swing in that window stays refused — it is indistinguishable
+  from another player's white hit, which is what 1.71's swing token exists to stop.
+
+### Swing windows, sized for a raid
+
+| Window | 1.72 | 1.73 | What it decides |
+| :--- | ---: | ---: | :--- |
+| `SWING_WINDOW.PLAYER` | 0.30 | **0.10** | how long after `PLAYER_SWING` a physical hit still counts as that swing |
+| `SWING_WINDOW.PROC` | 0.30 | **0.10** | how long that swing's on-hit procs may follow it |
+| `SWING_WINDOW.EARLY` | 0.15 | **0.10** | how early before your predicted beat a hit may land |
+| `SWING_WINDOW.LATE` | 0.40 | **0.25** | how late after it a hit may land |
+
+- **A strict white hit now needs your swing stamp, full stop.** The attack-speed beat model is no
+  longer consulted once the client has shown it reports `PLAYER_SWING`: a physical hit with no
+  pending stamp is refused rather than matched to an inferred beat. The beat model survives only for
+  a client that never fires the event, so such a client keeps drawing instead of going silent.
+- **A stamp authorises only the kind of attack that produced it.** `PLAYER_SWING` carries
+  `swingType` (`MainHand` 0 / `OffHand` 1 / `Ranged` 2): a Ranged stamp cannot consume a melee hit
+  and a melee stamp cannot consume a `RANGE` shot. A mismatched hit leaves the stamp pending for its
+  real owner, so an Auto Shot and a melee swing in the same instant cannot borrow each other's
+  number.
+- **Both sides of every boundary are pinned**, on a fresh swing so the per-swing budget cannot mask
+  the result.
+
+### Latency was measured, then answered
+
+`GetNetStats()` exposes the client's latency list, but whether latency should move the window
+depends on which way the clock runs: if the damage lands a round trip after the local swing stamp,
+everything before it is a blind spot where only somebody else's hit can appear. Rather than assume,
+the addon records the observed delay between its `PLAYER_SWING` stamp and the damage event that
+consumed it — `swinglag=<ms> n=<count> hist=<ten 20 ms buckets>+<overflow> net=<home>/<world>` in
+*Copy details* — and the dashboard's **Window probe** narrows both windows in game for the test.
+
+- **The answer: the damage rides the stamp.** A solo fight kept drawing at a 0.05 s window, so the
+  stamp and its damage are handed over together rather than a round trip apart. Windows were
+  halved, not centred on latency.
+- **0.10 s ships rather than 0.05 s.** 0.05 s is verified, but two frames at 30 fps is already
+  66 ms, so 0.10 s is the floor that does not punish a slow client. Latency stays a reported
+  number, not an input: with the pair arriving together it has nothing to correct.
+
+### Healing was the biggest remaining leak
+
+- **The strict direct-heal window drops from 1.6 s to 0.8 s** (`HEAL_WINDOW.STRICT_CAST`). A direct
+  heal lands with the cast that produced it, so 1.6 s was five times the exposure for no gain.
+- **The HoT tail is bounded to one number per tick.** After one of your HoTs landed it used to admit
+  *any* heal on that recipient for `HEAL_WINDOW.HOT` (12 s) — in a 40-man raid that is every
+  healer's direct heal on the tank, drawn as yours, dozens of numbers from one cast. It now admits
+  one per `HEAL_WINDOW.HOT_GAP` (1.8 s), roughly your HoT's own tick interval. The tail still cannot
+  say *who* healed the recipient, so this bounds the rate instead of pretending to attribute it.
+- **The heal timings live in one `HEAL_WINDOW` table**, which also kept the main chunk under Lua
+  5.1's 200-local ceiling.
+
+### The pet interval follows the pet's own attack speed
+
+Strict admits one pet number per pet swing. The gap was a flat 0.75 s; it is now
+`min(2.2, UnitAttackSpeed("pet") × 0.9)` with 0.75 s as the floor. A slow pet is throttled to its
+real period — fewer of other players' hits on its target — while a fast pet is never throttled below
+the old floor, and a client that cannot answer keeps the floor.
+
+### A converted swing draws nothing, and a zero never draws
+
+Raptor Strike, Heroic Strike, Cleave, Maul and Mongoose Bite ride your next melee swing and consume
+it. The client reports that swing separately from the ability's damage, so the swing report was
+drawn as a white hit — a number with no value behind it — and it also spent the swing token the
+procs need.
+
+- **`NEXT_SWING_ABILITIES`** lists those abilities (every rank id across the classic families); they
+  are damage-capable by definition, so an explicit cast is recorded even when the client cannot
+  answer `IsSpellHarmful`.
+- **The converted swing is refused, not drawn.** While such an ability is queued for the plate, or
+  landed within `SWING_WINDOW.NEXT_SWING_LANDED` (0.35 s), a physical swing report from that plate is
+  dropped with the reason `swing converted by an ability`, without consuming the swing token. The
+  ability's own hit keeps drawing with its spell icon and ability animation.
+- **Only a real next-swing ability does this.** A plain offensive cast leaves your white swing alone.
+- **A zero amount is never drawn.** `UNIT_COMBAT` drops a readable zero before the threshold and
+  `DamageEvent` drops `amount == 0` when `absorbed == 0`, matching Blizzard's own floating text
+  (`CombatText.lua`: `if data == 0 then return end`). A secret amount is never tested — that is what
+  a secret value is — so on Forever the zero is prevented by refusing the converted swing. A fully
+  absorbed hit still draws, because its value lives in `absorbed`.
+
+### Deliberately untouched
+
+`DAMAGE_CAST_WINDOW`, the AoE windows, `GROUND_AOE_WINDOW` and the channel window cover projectile
+and channel travel time and gate one number per cast, so shortening them would drop your own spells.
+`MODERN_DUPLICATE_WINDOW` stays: it is what stops the client's per-alias repeat from drawing twice.
+
+### Diagnostics
+
+- `swings` (client swing stamps), `procs` (hits admitted by the proc rule), `swinglag` with its
+  histogram, `net` latency and an `actions=WOUND:n,SPELL:n,…` histogram all print from *Copy details*,
+  so which side of the client a hit arrives on can be read off one fight instead of guessed.
+- **Window probe** narrows both swing windows to 0.05 s in game, for testing against a live client
+  without editing code.
+
+### Code structure
+
+- **The main chunk sits on Lua 5.1's 200-local ceiling.** Three new file-level locals broke loading
+  (`main function has more than 200 local variables`). The swing carry state is one table, the swing
+  and heal windows are one table each, the last attributed spell is one `{ id, at }` table and the
+  two jitter maps are one `randomOffset` pair. Another file-level local now requires freeing one.
+- **`isYourDamageOrMiss` returns a drop reason** as a fourth value, so the dashboard's "last drop"
+  line tells a converted swing apart from a plain refusal.
+
+### Verification
+
+- **454 offline checks, 0 failed** (`bash Tests/run.sh`); 48 are new: procs inside and outside the
+  window, both extra attacks of a Windfury proc with their alias repeats, the per-swing budget, the
+  off-target and no-auto-attack cases, stamp-kind matching in both directions, the beat model not
+  authorising a stamp-less hit or a proc, the window boundaries both ways, the converted swing, the
+  plain-cast control, the probe switch, the adaptive pet interval, the HoT tail gate, both zero paths
+  and the absorbed-hit exception.
+- **`wowlua_ls check .` reports no errors or warnings** across 12 addon files (47 vendored library
+  files skipped), and every Lua file parses with Lua 5.1.
+- **All seven `NameplateSCT*.toc` files report 1.73.**
+
+### Known limitations
+
+- **The alias rule assumes one firing per token per hit.** A repeat is collapsed only when it arrives
+  from a different token, which is what the client's per-alias report of one hit looks like. The
+  dashboard's `duplicates` counter shows whether collapsing happens at all.
+- **A proc that shares the white hit's action** (a `WOUND`-actioned seal, for example) is collapsed
+  with it, because the two cannot be told apart. Procs that arrive as `SPELL` — how the combat log
+  reports Windfury and seal damage — are unaffected.
+- **DoT ticks cannot be attributed at all.** The only proof is `HARMFUL|PLAYER` — the mob carries a
+  debuff you applied — and the tick may be anyone's. Throttling would reduce the count while making
+  your own ticks *less* likely to be the one shown, so the lever is the existing **Periodic**
+  category switch rather than a window.
+- **If a client reports a next-swing ability's damage on the swing report instead of the spell hit**,
+  the pair is symmetric and the suppression flips with it.
+
 ## [1.72] (2026-11-27)
 
 ### Analyzer correctness and defensive widget handling

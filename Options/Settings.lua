@@ -536,9 +536,24 @@ local function buildDashboard(content)
 				if not d then return end
 				d.events, d.drawn, d.misses, d.secret = 0, 0, 0, 0
 				d.duplicates, d.refused = 0, 0
+				d.swings, d.procs = 0, 0
+				d.swingLagSum, d.swingLagCount = 0, 0
+				d.swingLagBuckets, d.swingLagOverflow = {}, 0
+				d.actions = {}
 				d.dropped = {}
 				d.lastDrop = nil
 				NS:SetStatus("Counters reset.", "good")
+			end,
+		},
+		{
+			label = "Window probe",
+			tooltip = "Narrow both swing windows to 0.05 s for one solo fight: if the numbers stop, the damage follows your swing stamp a tick later. Copy details carries the histogram either way",
+			onClick = function()
+				if not NS.SetSwingProbe then return end
+				local tight = NS:SetSwingProbe() <= 0.06
+				local window = NS:SetSwingProbe(tight and "normal" or "tight")
+				NS:SetStatus(("Swing window %.2f s — %s"):format(window,
+					tight and "back to shipping" or "probe on: fight solo, then Copy details"), "good")
 			end,
 		},
 		{
@@ -555,11 +570,43 @@ local function buildDashboard(content)
 					local stopped, reason = NS:GetBlizzardFCTStatus()
 					fct = stopped and "off" or ("on: " .. tostring(reason))
 				end
-				local message = ("NameplateSCT %s | %s | mode=%s | filter=%s | source=%s | events=%d drawn=%d dropped=%d | secret=%d refused=%d | pool=%d/%d | fct=%s | fctvars=%d/%d")
+				-- Which actions the client actually reports is the one fact that cannot be read
+				-- off the addon's own code: `WOUND` and `SPELL` mean different admission paths.
+				local actionList = {}
+				for action, count in pairs(d.actions or {}) do
+					actionList[#actionList + 1] = ("%s:%d"):format(tostring(action), count)
+				end
+				table.sort(actionList)
+				-- The measured stamp -> damage delay, next to the client's own latency figure: the
+				-- two together decide whether the swing window should start at the latency instead
+				-- of at zero.
+				local swingLag = 0
+				if (d.swingLagCount or 0) > 0 then
+					swingLag = math.floor(((d.swingLagSum or 0) / d.swingLagCount) * 1000 + 0.5)
+				end
+				-- The distribution behind the mean: ten 20 ms buckets then the overflow, so a spike
+				-- at 0 and a cluster at the latency look different instead of averaging together.
+				local lagHistogram = {}
+				for bucket = 1, 10 do
+					lagHistogram[bucket] = tostring((d.swingLagBuckets or {})[bucket] or 0)
+				end
+				local netLatency = "?"
+				local netOK, _, _, homeLatency, worldLatency = pcall(GetNetStats)
+				if netOK and type(homeLatency) == "number" then
+					netLatency = ("%d/%d"):format(homeLatency, worldLatency or 0)
+				end
+				-- The window in force is part of the report: the probe can leave it at 0.05 s.
+				local swingWindow = 0
+				if NS.SetSwingProbe then swingWindow = NS:SetSwingProbe() or 0 end
+				local message = ("NameplateSCT %s | %s | mode=%s | filter=%s | source=%s | win=%.2fs | events=%d drawn=%d dropped=%d | secret=%d refused=%d | swings=%d procs=%d | swinglag=%dms n=%d hist=%s+%d net=%s | pool=%d/%d | fct=%s | fctvars=%d/%d | actions=%s")
 					:format(addonVersion(), clientLabel(), tostring(GetPath("displayMode")),
 						tostring(GetPath("attributionMode")),
-						tostring(d.path or "?"), d.events or 0, d.drawn or 0, droppedTotal(),
-						d.secret or 0, d.refused or 0, active, pools, fct, stillOn, steered)
+						tostring(d.path or "?"), swingWindow, d.events or 0, d.drawn or 0, droppedTotal(),
+						d.secret or 0, d.refused or 0, d.swings or 0, d.procs or 0,
+						swingLag, d.swingLagCount or 0, table.concat(lagHistogram, ","),
+						d.swingLagOverflow or 0, netLatency,
+						active, pools, fct, stillOn, steered,
+						#actionList > 0 and table.concat(actionList, ",") or "none")
 				if NS.Print then NS:Print(message) end
 				if db() then db().lastDiagnostics = message end
 				NS:SetStatus("Diagnostic line printed to chat.", "good")

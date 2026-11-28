@@ -301,6 +301,23 @@ NameplateSCT.diagnostics = {
 	events = 0,
 	drawn = 0,
 	misses = 0,
+	swings = 0,
+	procs = 0,
+	-- Measured delay between the client's own swing stamp and the damage event it consumed. This
+	-- is what says whether the window should be centred on latency instead of starting at zero:
+	-- if the damage lands a round trip after the stamp, everything before it is a blind spot where
+	-- only somebody else's hit can appear.
+	swingLagSum = 0,
+	swingLagCount = 0,
+	-- The shape of that delay, not just its mean: counts per 20 ms bucket (1 = 0-19 ms … 10 =
+	-- 180-199 ms) plus an overflow. A spike in bucket 1 means the damage arrives with the stamp; a
+	-- cluster around the latency means it arrives after it. Only a solo fight gives the true shape,
+	-- because every hit in the window is yours there.
+	swingLagBuckets = {},
+	swingLagOverflow = 0,
+	-- Which UNIT_COMBAT actions the client actually sends, and how often. Without an attacker
+	-- field, the action is the only plain evidence of which admission path a hit belongs to.
+	actions = {},
 	secret = 0,
 	duplicates = 0,
 	refused = 0,
@@ -331,8 +348,8 @@ NameplateSCT.countDrop = countDrop
 local _
 local optionsMenuName
 local animating = {}
-local randomX = {}
-local randomY = {}
+-- Per-number jitter, one { x, y } map pair per animating font string.
+local randomOffset = { x = {}, y = {} }
 
 local playerGUID
 local unitToGuid = {}
@@ -896,8 +913,8 @@ local function recycleFontString(fontString)
 	fontString:Hide()
 
 	animating[fontString] = nil
-	randomX[fontString] = nil
-	randomY[fontString] = nil
+	randomOffset.x[fontString] = nil
+	randomOffset.y[fontString] = nil
 
 	fontString.distance = nil
 	fontString.arcTop = nil
@@ -1822,17 +1839,17 @@ local function AnimationOnUpdate()
 					elseif fontString.screenMode then
 						-- Screen mode: the anchor is already the configured area, so only the
 						-- jitter applies.
-						fontString:SetPoint("CENTER", fontString.anchorFrame, "CENTER", xOffset + randomX[fontString],
-							yOffset + randomY[fontString])
+						fontString:SetPoint("CENTER", fontString.anchorFrame, "CENTER", xOffset + randomOffset.x[fontString],
+							yOffset + randomOffset.y[fontString])
 					else
 						if fontString.unit == "player" then -- player frame
 							fontString:SetPoint("CENTER", fontString.anchorFrame, "CENTER",
-								NameplateSCT.db.profile.xOffsetPersonal + xOffset + randomX[fontString],
-								NameplateSCT.db.profile.yOffsetPersonal + yOffset + randomY[fontString]) -- Only allows for adjusting vertical offset
+								NameplateSCT.db.profile.xOffsetPersonal + xOffset + randomOffset.x[fontString],
+								NameplateSCT.db.profile.yOffsetPersonal + yOffset + randomOffset.y[fontString]) -- Only allows for adjusting vertical offset
 						else                                                     -- nameplate frames
 							fontString:SetPoint("CENTER", fontString.anchorFrame, "CENTER",
-								NameplateSCT.db.profile.xOffset + xOffset + randomX[fontString],
-								NameplateSCT.db.profile.yOffset + yOffset + randomY[fontString])
+								NameplateSCT.db.profile.xOffset + xOffset + randomOffset.x[fontString],
+								NameplateSCT.db.profile.yOffset + yOffset + randomOffset.y[fontString])
 						end
 					end
 				else
@@ -1896,9 +1913,9 @@ function NameplateSCT:Animate(fontString, anchorFrame, duration, animation)
 	end
 
 	animating[fontString] = true
-	randomX[fontString] = NameplateSCT.db.profile.xVariance > 0 and
+	randomOffset.x[fontString] = NameplateSCT.db.profile.xVariance > 0 and
 		math.random(-NameplateSCT.db.profile.xVariance, NameplateSCT.db.profile.xVariance) or 0
-	randomY[fontString] = NameplateSCT.db.profile.yVariance > 0 and
+	randomOffset.y[fontString] = NameplateSCT.db.profile.yVariance > 0 and
 		math.random(-NameplateSCT.db.profile.yVariance, NameplateSCT.db.profile.yVariance) or 0
 
 	-- start onupdate if it's not already running
@@ -2134,10 +2151,17 @@ local HIT_ACTIONS = {
 
 local MODERN_DUPLICATE_WINDOW = 0.05
 local ATTRIBUTION_WINDOW = 1.2
-local HEAL_CAST_WINDOW = 2.0
-local STRICT_HEAL_CAST_WINDOW = 1.6
-local HEAL_CHANNEL_MAX = 12.0
-local HEAL_HOT_WINDOW = 12.0
+-- Healing timing. A direct heal lands with the cast that produced it, so the strict window is a
+-- few frames rather than the old 1.6 s — in a 40-man raid that window was five times the exposure
+-- for no gain. The HoT tail cannot identify who healed the recipient (UNIT_COMBAT carries no
+-- caster), so it admits about one number per HoT tick instead of every heal the recipient takes.
+local HEAL_WINDOW = {
+	CAST = 2.0,
+	STRICT_CAST = 0.8,
+	CHANNEL = 12.0,
+	HOT = 12.0,
+	HOT_GAP = 1.8,
+}
 local DAMAGE_CAST_WINDOW = 2.0
 local AOE_CAST_WINDOW = 1.8
 local STRICT_AOE_CAST_WINDOW = 1.4
@@ -2150,9 +2174,34 @@ local AUTO_ATTACK_SPELL_ID = 6603
 local AUTO_SHOT_SPELL_ID = 75
 local DEFAULT_SWING_SPEED = 1.6
 local STRICT_SWING_MIN_GAP = 0.55
--- Swing timing: how far off your predicted beat a hit may land, and how long after your own
--- PLAYER_SWING a physical hit still counts as that swing.
-local SWING_WINDOW = { EARLY = 0.15, LATE = 0.40, PLAYER = 0.30 }
+-- Swing timing, sized for a large group. Every window here is a moment where a hit that is not
+-- yours can be admitted because the client reports the victim, not the attacker, so they are the
+-- tightest values that still survive the swing stamp plus the server's damage confirmation. The
+-- dashboard probe measured that delay: at 0.05 s the white hit still drew, so the damage rides the
+-- stamp rather than lagging a round trip behind it. 0.10 s ships as the floor rather than 0.05
+-- because a slow client can take two frames (66 ms at 30 fps) to hand the pair over.
+--   EARLY/LATE  how far off your predicted beat a physical hit may land (the beat model is only
+--               used while no PLAYER_SWING stamp is pending).
+--   PLAYER      how long after your own PLAYER_SWING a physical hit still counts as that swing.
+--   PROC        how long the swing's on-hit procs may follow it — Windfury extra attacks, seal
+--               damage and weapon enchant procs arrive with, or a tick after, your swing.
+--   MAX_PROC_HITS  how many numbers one swing may produce; a Windfury proc is itself two extra
+--               attacks, so the budget is exactly those two — a third number could only be a
+--               stranger's proc landing in the same window.
+-- An on-next-swing ability rides a swing and consumes it: NEXT_SWING_PENDING is how long a queued
+-- ability can still be waiting for its swing, NEXT_SWING_LANDED how long the swing it consumed
+-- stays associated with it. Cast and AoE windows are NOT in here: they cover projectile and channel
+-- travel time, and shortening them would drop your own numbers. The heal timings live in
+-- HEAL_WINDOW for the same reason.
+local SWING_WINDOW = {
+	EARLY = 0.10,
+	LATE = 0.25,
+	PLAYER = 0.10,
+	PROC = 0.10,
+	MAX_PROC_HITS = 2,
+	NEXT_SWING_PENDING = 3.6,
+	NEXT_SWING_LANDED = 0.35,
+}
 local STRICT_PET_SWING_GAP = 0.75
 
 -- Auto-repeat attacks tracked as white swings / ranged auto-shots rather than abilities.
@@ -2162,6 +2211,57 @@ local AUTO_REPEAT_SPELLS = {
 	[3018] = true, -- Shoot
 	[5019] = true, -- Shoot (Wand)
 	[6603] = true, -- Auto Attack
+}
+
+-- Abilities that replace your next melee swing. While one of these is queued it rides a swing of
+-- yours and becomes that swing, so the client's separate report of the swing carries no white
+-- damage: the number belongs to the ability.
+local NEXT_SWING_ABILITIES = {
+	[78] = true,     -- Heroic Strike
+	[284] = true,    -- Heroic Strike (rank 2)
+	[285] = true,    -- Heroic Strike (rank 3)
+	[845] = true,    -- Cleave
+	[1495] = true,   -- Mongoose Bite
+	[1608] = true,   -- Heroic Strike (rank 4)
+	[2973] = true,   -- Raptor Strike
+	[6807] = true,   -- Maul
+	[6808] = true,   -- Maul (rank 2)
+	[6809] = true,   -- Maul (rank 3)
+	[7369] = true,   -- Cleave (rank 2)
+	[8972] = true,   -- Maul (rank 4)
+	[9745] = true,   -- Maul (rank 5)
+	[9880] = true,   -- Maul (rank 6)
+	[9881] = true,   -- Maul (rank 7)
+	[11564] = true,  -- Heroic Strike (rank 5)
+	[11565] = true,  -- Heroic Strike (rank 6)
+	[11566] = true,  -- Heroic Strike (rank 7)
+	[11567] = true,  -- Heroic Strike (rank 8)
+	[11608] = true,  -- Cleave (rank 3)
+	[11609] = true,  -- Cleave (rank 4)
+	[11610] = true,  -- Cleave (rank 5)
+	[14260] = true,  -- Raptor Strike (rank 2)
+	[14261] = true,  -- Raptor Strike (rank 3)
+	[14262] = true,  -- Raptor Strike (rank 4)
+	[14263] = true,  -- Raptor Strike (rank 5)
+	[14269] = true,  -- Mongoose Bite (rank 2)
+	[14270] = true,  -- Mongoose Bite (rank 3)
+	[14271] = true,  -- Mongoose Bite (rank 4)
+	[20569] = true,  -- Cleave (rank 6)
+	[25231] = true,  -- Cleave (rank 7)
+	[25286] = true,  -- Heroic Strike (rank 9)
+	[26996] = true,  -- Maul (rank 8)
+	[27014] = true,  -- Raptor Strike (rank 6)
+	[29707] = true,  -- Heroic Strike (rank 10)
+	[30324] = true,  -- Heroic Strike (rank 11)
+	[36916] = true,  -- Mongoose Bite (rank 5)
+	[47449] = true,  -- Heroic Strike (rank 12)
+	[47450] = true,  -- Heroic Strike (rank 13)
+	[47519] = true,  -- Cleave (rank 8)
+	[47520] = true,  -- Cleave (rank 9)
+	[48479] = true,  -- Maul (rank 9)
+	[48480] = true,  -- Maul (rank 10)
+	[48995] = true,  -- Raptor Strike (rank 7)
+	[48996] = true,  -- Raptor Strike (rank 8)
 }
 
 -- Helpful non-healing buffs, dispels, resurrections and utility spells that must never
@@ -2466,7 +2566,9 @@ local HEAL_CAPABLE_SPELLS = {
 }
 
 local modernLastHit = {}
-local attributedSpellID, attributedSpellTime
+-- The last spell this addon attributed a hit to, as { id, at }: one table, because the main
+-- chunk is at Lua 5.1's 200-local ceiling.
+local attributedSpell = {}
 local autoAttackMelee = false
 local autoAttackRanged = false
 
@@ -2487,9 +2589,13 @@ local lastPetFallbackAt = 0
 -- authorises exactly one physical number on the current target, which is the only way to tell
 -- your white hit apart from another player's on the same mob.
 local lastPlayerSwingAt = 0
+-- What a single swing of yours carries beyond the swing itself: the on-hit procs admitted inside
+-- its window, and the plates whose last swing was consumed by an on-next-swing ability (the
+-- client's own report of that swing is not a white hit and must not draw a number).
+local swingCarry = { landedAt = {}, procHits = 0, playerSwingAt = 0, seenSwing = false }
 
 local function clearAttributionState()
-	attributedSpellID, attributedSpellTime = nil, nil
+	attributedSpell = {}
 	autoAttackMelee = false
 	autoAttackRanged = false
 	pendingCastMeta = {}
@@ -2505,6 +2611,9 @@ local function clearAttributionState()
 	lastAutoFallbackAt = 0
 	lastPetFallbackAt = 0
 	lastPlayerSwingAt = 0
+	swingCarry.landedAt = {}
+	swingCarry.procHits = 0
+	swingCarry.playerSwingAt = 0
 end
 
 function NameplateSCT:ClearAttribution()
@@ -2671,6 +2780,7 @@ local function isDamageCapableSpell(spellID)
 		or AOE_DAMAGE_SPELLS[spellID]
 		or GROUND_AOE_DAMAGE_SPELLS[spellID]
 		or AUTO_REPEAT_SPELLS[spellID]
+		or NEXT_SWING_ABILITIES[spellID]
 	then
 		return true
 	end
@@ -2828,7 +2938,7 @@ local function pruneExpiredAttribution(now)
 			pendingDamageMeta[guid] = nil
 		end
 	end
-	pruneTimedList(recentHealRecipients, now, HEAL_HOT_WINDOW)
+	pruneTimedList(recentHealRecipients, now, HEAL_WINDOW.HOT)
 	pruneTimedList(pendingDamageCasts, now, GROUND_AOE_WINDOW, function(entry)
 		return (entry.hitsLeft or 0) <= 0
 	end)
@@ -2983,6 +3093,32 @@ function NameplateSCT:PLAYER_SWING(event, swingDuration, swingType)
 	if event ~= "PLAYER_SWING" then return end
 	if isSecretValue(swingDuration) or isSecretValue(swingType) then return end
 	lastPlayerSwingAt = GetTime()
+	-- The same moment anchors the on-hit procs that this swing may carry. Only this stamp counts:
+	-- the client's swing timer is the one signal that says the swing was YOURS, so a proc is never
+	-- admitted on the inferred beat alone.
+	swingCarry.playerSwingAt = lastPlayerSwingAt
+	-- Which attack produced the stamp. Enum.PlayerSwingType: MainHand 0, OffHand 1, Ranged 2.
+	swingCarry.swingType = swingType
+	swingCarry.seenSwing = true
+	swingCarry.procHits = 0
+	local d = self.diagnostics
+	if d then d.swings = d.swings + 1 end
+end
+
+--- The latency experiment, switchable in game so the stamp -> damage delay can be tested instead
+--- of argued about. "tight" narrows both swing windows to 0.05 s: if the damage follows the stamp,
+--- drawing stops; if the damage rides the stamp, it keeps drawing. "normal" puts the shipping
+--- window back. Called with no argument it only reports the current window.
+---@param kind string?
+---@return number window
+function NameplateSCT:SetSwingProbe(kind)
+	if kind == "tight" then
+		SWING_WINDOW.PLAYER, SWING_WINDOW.PROC = 0.05, 0.05
+	elseif kind == "normal" then
+		-- Shipping windows; unchanged by anything else in the addon.
+		SWING_WINDOW.PLAYER, SWING_WINDOW.PROC = 0.10, 0.10
+	end
+	return SWING_WINDOW.PLAYER
 end
 
 function NameplateSCT:START_AUTOREPEAT_SPELL()
@@ -3111,7 +3247,7 @@ function NameplateSCT:UNIT_SPELLCAST_SUCCEEDED(event, unit, castGUID, spellID)
 	if unit ~= "player" and unit ~= "pet" then return end
 	if not spellID or isSecretValue(spellID) then return end
 	local now = GetTime()
-	attributedSpellID, attributedSpellTime = spellID, now
+	attributedSpell = { id = spellID, at = now }
 	pruneExpiredAttribution(now)
 
 	local profile = self.db and self.db.profile
@@ -3158,7 +3294,7 @@ local function isYourRecentHeal(unit, plate, isPlayer, onTarget, mode)
 
 	if activeHealChannel then
 		local age = now - activeHealChannel.startedAt
-		if age >= 0 and age <= HEAL_CHANNEL_MAX then
+		if age >= 0 and age <= HEAL_WINDOW.CHANNEL then
 			if (not isStrict and activeHealChannel.isAoe)
 				or (activeHealChannel.meta and unitMatchesMeta(unit, plate, isPlayerUnit, isPetUnit, unitName, isTargetUnit, activeHealChannel.meta, isStrict))
 				or (not isStrict and not metaHasPinnedTarget(activeHealChannel.meta))
@@ -3172,7 +3308,7 @@ local function isYourRecentHeal(unit, plate, isPlayer, onTarget, mode)
 
 	if lastHealCastTime then
 		local age = now - lastHealCastTime
-		local castWindow = isStrict and STRICT_HEAL_CAST_WINDOW or HEAL_CAST_WINDOW
+		local castWindow = isStrict and HEAL_WINDOW.STRICT_CAST or HEAL_WINDOW.CAST
 		if age >= 0 and age <= castWindow and (lastHealHitsLeft == nil or lastHealHitsLeft > 0) then
 			local matched
 			if lastHealPetOnly then
@@ -3207,12 +3343,19 @@ local function isYourRecentHeal(unit, plate, isPlayer, onTarget, mode)
 	for i = #recentHealRecipients, 1, -1 do
 		local entry = recentHealRecipients[i]
 		local age = now - (entry.time or 0)
-		if age >= 0 and age <= HEAL_HOT_WINDOW then
+		if age >= 0 and age <= HEAL_WINDOW.HOT then
 			if (entry.isPlayer and isPlayerUnit)
 				or (entry.plate and plate and entry.plate == plate)
 				or (entry.isPet and isPetUnit)
 				or (entry.name and unitName and namesMatch(entry.name, unitName))
 			then
+				-- The tail exists for your HoT's ticks, but a direct heal from another healer on the
+				-- same recipient looks identical. Strict admits one number per HoT tick interval;
+				-- anything faster is somebody else's heal spam on a shared target.
+				if isStrict and (now - (entry.lastDrawAt or 0)) < HEAL_WINDOW.HOT_GAP then
+					return false, nil
+				end
+				entry.lastDrawAt = now
 				return true, entry.spellID
 			end
 		end
@@ -3229,7 +3372,7 @@ end
 ---@param onTarget boolean?
 ---@param isMiss boolean?
 ---@param profile table
----@return boolean isYours, boolean isAutoAttack, any spellID
+---@return boolean isYours, boolean isAutoAttack, any spellID, string?
 local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onTarget, isMiss, profile)
 	local isTargetUnit = onTarget == true
 	local mode = profile and profile.attributionMode or "strict"
@@ -3243,6 +3386,9 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 
 	local now = GetTime()
 	local unitName = safeUnitName(unit)
+	-- The plate frame is what both the damage and the miss paths key a hit on; screen mode has
+	-- no plate, so the unit token stands in for it.
+	local hitKey = plate or unit
 	local allowDots = (not profile) or (profile.attributePlayerDots ~= false)
 	local allowAoe = (not profile) or (profile.attributeAoeCasts ~= false)
 	local allowPet = (not profile) or (profile.attributePetTargets ~= false)
@@ -3273,6 +3419,11 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 				and unitMatchesMeta(unit, plate, false, isPetTarget, unitName, isTargetUnit, entry)
 			then
 				entry.hitsLeft = entry.hitsLeft - 1
+				if NEXT_SWING_ABILITIES[entry.spellID] then
+					-- This ability rode a swing and consumed it. Remember where it landed so the
+					-- client's separate report of that swing is not drawn as white damage.
+					swingCarry.landedAt[hitKey] = now
+				end
 				return true, false, entry.spellID
 			end
 		end
@@ -3351,18 +3502,56 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 	-- player's swing in the same interval cannot draw on top of yours.
 	if isTargetUnit and isAutoAttacking() then
 		if isPhysical or action == "SWING" or action == "RANGE" then
+			-- An on-next-swing ability (Heroic Strike, Raptor Strike, Cleave, Maul, Mongoose Bite)
+			-- rides one of your swings and consumes it. The client still reports that swing on its
+			-- own, and that report is the converted swing: it has no damage of its own, and the
+			-- ability's number arrives on its spell hit instead. Drawing it would put a 0 (or the
+			-- same hit twice) on the plate, and spending the swing token on it would also take the
+			-- window away from the procs that swing carries.
+			if action ~= "RANGE" and not isMiss then
+				local landed = swingCarry.landedAt[hitKey]
+				local converted = landed and (now - landed) >= 0
+					and (now - landed) <= SWING_WINDOW.NEXT_SWING_LANDED
+				if not converted then
+					for i = #pendingDamageCasts, 1, -1 do
+						local entry = pendingDamageCasts[i]
+						local age = now - (entry.time or 0)
+						-- Only a charge that has not landed yet can be riding this swing; once it
+						-- has landed, the timestamp above covers the swing it consumed and the
+						-- next white swing is a real one again.
+						if NEXT_SWING_ABILITIES[entry.spellID] and (entry.hitsLeft or 0) > 0
+							and age >= 0 and age <= SWING_WINDOW.NEXT_SWING_PENDING
+							and unitMatchesMeta(unit, plate, false, isPetTarget, unitName, isTargetUnit, entry)
+						then
+							converted = true
+							break
+						end
+					end
+				end
+				if converted then
+					return false, false, nil, "swing converted by an ability"
+				end
+			end
+			-- A stamp only authorises the kind of attack that produced it: a Ranged stamp (Auto
+			-- Shot, wand) must not consume a melee hit, and a melee stamp must not consume a
+			-- ranged shot. A mismatched hit leaves the stamp pending for its real owner.
+			local rangedHit = (action == "RANGE")
+			local stampKind = swingCarry.swingType
+			local kindMatches = (stampKind == nil) or ((stampKind == 2) == rangedHit)
 			local swingReady
 			if (not isStrict) or (flagText == "GLANCING") then
 				swingReady = true
-			elseif lastPlayerSwingAt > 0 and (now - lastPlayerSwingAt) <= SWING_WINDOW.PLAYER then
+			elseif lastPlayerSwingAt > 0 and (now - lastPlayerSwingAt) <= SWING_WINDOW.PLAYER
+				and kindMatches then
 				-- The client's own swing timer just reported that YOUR auto attack left. This hit
 				-- is the one that belongs to it, so it is consumed: a second physical hit in the
 				-- same window is somebody else's swing on the same target.
 				lastPlayerSwingAt = 0
 				swingReady = true
-			elseif lastPlayerSwingAt > 0 then
-				-- A swing event already happened but this hit is too late to be it, and the beat
-				-- model is not used while the swing timer is supplying real timestamps.
+			elseif swingCarry.seenSwing then
+				-- This client reports its own swings, and none is pending: this hit cannot be
+				-- attached to a swing of yours, so it is refused. It is not matched to an inferred
+				-- beat — that is how another player's swing on the same mob used to get in.
 				swingReady = false
 			elseif lastAutoFallbackAt == 0 then
 				swingReady = true
@@ -3379,6 +3568,24 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 			end
 			if swingReady then
 				lastAutoFallbackAt = now
+				local lag = now - swingCarry.playerSwingAt
+				if swingCarry.playerSwingAt > 0 and lag >= 0 and lag <= 1.0 then
+					local d = NameplateSCT.diagnostics
+					if d then
+						d.swingLagSum = d.swingLagSum + lag
+						d.swingLagCount = d.swingLagCount + 1
+						local bucket = math.floor(lag / 0.02) + 1
+						if bucket > 10 then
+							d.swingLagOverflow = d.swingLagOverflow + 1
+						else
+							d.swingLagBuckets[bucket] = (d.swingLagBuckets[bucket] or 0) + 1
+						end
+					end
+				end
+				if action ~= "RANGE" then
+					-- This swing resolved just now, so its on-hit procs may follow.
+					swingCarry.procHits = 0
+				end
 				local autoSpell = (autoAttackMelee or safeIsCurrentSpell(AUTO_ATTACK_SPELL_ID))
 					and AUTO_ATTACK_SPELL_ID or AUTO_SHOT_SPELL_ID
 				return true, true, autoSpell
@@ -3386,13 +3593,51 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 		end
 	end
 
+	-- Priority 4b: on-hit procs from your own weapon. Windfury extra attacks, paladin seal damage
+	-- and weapon enchant procs are spell hits with no cast behind them; the only reason they exist
+	-- is that your swing just landed, so they are admitted inside that swing's window and nowhere
+	-- else. A plain physical swing is deliberately NOT admitted here: inside this window it cannot
+	-- be told apart from another player's white hit, which strict mode exists to refuse.
+	if isTargetUnit and isAutoAttacking() and not isMiss then
+		-- The only admissible moment is the one the client itself reported for YOUR swing
+		-- (C_SwingTimer PLAYER_SWING). The attack-speed beat is an inference and never opens this
+		-- window: a hit admitted here has to be vouched for by the client, not by a guess.
+		local since = now - swingCarry.playerSwingAt
+		local isProcAction = (action ~= "PERIODIC") and (action ~= "RANGE") and (action ~= "SWING")
+		if isProcAction and (action == "SPELL" or not isPhysical)
+			and swingCarry.playerSwingAt > 0 and since >= 0 and since <= SWING_WINDOW.PROC
+			and swingCarry.procHits < SWING_WINDOW.MAX_PROC_HITS
+		then
+			swingCarry.procHits = swingCarry.procHits + 1
+			local d = NameplateSCT.diagnostics
+			if d then d.procs = d.procs + 1 end
+			-- Not an auto attack: a proc is its own hit and takes the ability animation and the
+			-- school colour of the damage it dealt.
+			return true, false, nil
+		end
+	end
+
 	-- Priority 5: Your pet attacking its current target. Same rule as your own swings: the
 	-- victim being your pet's target does not prove the attacker was your pet, so strict mode
 	-- admits at most one per pet swing interval.
 	if isPetTarget and (isPhysical or isMiss) then
-		local petReady = (not isStrict)
-			or (lastPetFallbackAt == 0)
-			or ((now - lastPetFallbackAt) >= STRICT_PET_SWING_GAP)
+		local petReady = (not isStrict) or (lastPetFallbackAt == 0)
+		if not petReady then
+			-- The pet has no swing timer event of its own, so the honest interval is its attack
+			-- speed from the client: a fast pet is not throttled and a slow one cannot be flooded
+			-- by somebody else's hits on its target. STRICT_PET_SWING_GAP is the floor.
+			local petGap = STRICT_PET_SWING_GAP
+			local speedFn = _G.UnitAttackSpeed
+			if type(speedFn) == "function" then
+				local ok, petSpeed = pcall(speedFn, "pet")
+				if ok and canaccessvalue(petSpeed) and not isSecretValue(petSpeed)
+					and type(petSpeed) == "number" and petSpeed > 0.2
+				then
+					petGap = math.max(STRICT_PET_SWING_GAP, math.min(2.2, petSpeed * 0.9))
+				end
+			end
+			petReady = (now - lastPetFallbackAt) >= petGap
+		end
 		if petReady then
 			lastPetFallbackAt = now
 			return true, false, nil
@@ -3407,14 +3652,14 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 end
 
 local function recentAttributedSpell()
-	if not attributedSpellID or not attributedSpellTime then
+	if not attributedSpell.id or not attributedSpell.at then
 		return nil
 	end
-	local age = GetTime() - attributedSpellTime
+	local age = GetTime() - attributedSpell.at
 	if age < 0 or age > ATTRIBUTION_WINDOW then
 		return nil
 	end
-	return attributedSpellID
+	return attributedSpell.id
 end
 
 -- Which switch governs a UNIT_COMBAT hit, per action. The client reports one action per kind
@@ -3497,6 +3742,7 @@ function NameplateSCT:UNIT_COMBAT(event, unit, action, flagText, amount, schoolM
 	end
 	if not unit or not action then return end
 	if isSecretValue(unit) or isSecretValue(action) then return end
+	if d then d.actions[action] = (d.actions[action] or 0) + 1 end
 	-- A raid or group member's own hit, or the damage they take, must never be drawn: only
 	-- your numbers are shown. The guard reads the unit token, compares it with the player
 	-- through UnitIsUnit's precondition, and caches the plain answer.
@@ -3545,6 +3791,14 @@ function NameplateSCT:UNIT_COMBAT(event, unit, action, flagText, amount, schoolM
 
 	local isSecretAmount = isSecretValue(amount)
 	if not isHeal and not isMiss and not isSecretAmount and type(amount) == "number" then
+		-- A zero amount is not a hit. The client reports the swing an on-next-swing ability
+		-- consumed as damage with no number of its own, and Blizzard's own floating text drops
+		-- those too (`CombatText.lua`: `if data == 0 then return end`). A secret amount cannot be
+		-- tested — that is the point of a secret value — so there the converted swing is caught
+		-- by its attribution instead.
+		if amount == 0 then
+			return countDrop("zero damage")
+		end
 		local floor = math.max(profile.sizing.hideSmallHitsThreshold or 0, profile.minDamage or 0)
 		if floor > amount then
 			return countDrop("under the damage threshold")
@@ -3565,13 +3819,18 @@ function NameplateSCT:UNIT_COMBAT(event, unit, action, flagText, amount, schoolM
 		return countDrop("off-target text is off")
 	end
 
-	-- Collapse the per-alias repeat of a hit already accepted for this plate. Checked before
-	-- attribution so an alias does not consume cast charges, and updated only after
-	-- attribution passes so a dropped third-party hit cannot block your own hit right after.
+	-- Collapse the per-alias repeat of a hit already accepted for this plate. One hit is reported
+	-- once per unit token that names the same mob, so the repeat always arrives from a different
+	-- token; a second hit inside the window (the two extra attacks of one Windfury proc, say)
+	-- arrives from the token that was just accepted. Checked before attribution so an alias does
+	-- not consume cast charges, and updated only after attribution passes so a dropped
+	-- third-party hit cannot block your own hit right after.
 	local key = plate or (screenMode and ("screen-" .. tostring(unit)) or "player")
 	local now = GetTime()
 	local last = modernLastHit[key]
-	if last and last.action == action and (now - last.time) <= MODERN_DUPLICATE_WINDOW then
+	if last and last.action == action and last.unit ~= unit
+		and (now - last.time) <= MODERN_DUPLICATE_WINDOW
+	then
 		last.time = now
 		if d then d.duplicates = d.duplicates + 1 end
 		return
@@ -3587,14 +3846,15 @@ function NameplateSCT:UNIT_COMBAT(event, unit, action, flagText, amount, schoolM
 			return countDrop("not your heal")
 		end
 	elseif not isPlayer then
-		local okDamage
-		okDamage, isAutoAttack, matchedDamageSpellId = isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onTarget, isMiss, profile)
+		local okDamage, dropReason
+		okDamage, isAutoAttack, matchedDamageSpellId, dropReason =
+			isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onTarget, isMiss, profile)
 		if not okDamage then
-			return countDrop("not your damage")
+			return countDrop(dropReason or "not your damage")
 		end
 	end
 
-	modernLastHit[key] = { action = action, time = now }
+	modernLastHit[key] = { action = action, time = now, unit = unit }
 
 	if isHeal then
 		return self:DrawHeal(unit, amount, crit, matchedHealSpellId or recentAttributedSpell())
@@ -3759,6 +4019,12 @@ function NameplateSCT:DamageEvent(guid, spellName, amount, overkill, school, cri
 
 	-- Hide small hits: the relative threshold and the absolute minimum both apply
 	if not isSecretAmount and not isSecretAbsorbed then
+		-- A zero is not damage. An ability that converts your swing reports the swing with no
+		-- number of its own, and Blizzard's own floating text drops those too; a fully absorbed
+		-- hit keeps its whole value in `absorbed` and still draws.
+		if amount == 0 and absorbed == 0 then
+			return countDrop("zero damage")
+		end
 		local floor = math.max(self.db.profile.sizing.hideSmallHitsThreshold or 0, self.db.profile.minDamage or 0)
 		if floor > (amount + absorbed) then
 			return countDrop("under the damage threshold")

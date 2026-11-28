@@ -1,5 +1,5 @@
 ## Interface: 20506
-## Version: 1.72
+## Version: 1.73
 ## Title: NameplateSCT
 ## Author: AcidBomb
 ## SavedVariables: NameplateSCTDB

@@ -2,14 +2,14 @@
 
 **Your damage numbers, on the nameplate they actually landed on.**
 
-[![Version](https://img.shields.io/badge/version-1.72-FF8D0A?style=for-the-badge)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.73-FF8D0A?style=for-the-badge)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-3DA639?style=for-the-badge)](LICENSE)
 [![Lua](https://img.shields.io/badge/Lua-5.1-2C2D72?style=for-the-badge)](https://www.lua.org/)
 [![Clients](https://img.shields.io/badge/WoW-Retail%20%7C%20Classic%20%7C%20Forever-4A90D9?style=for-the-badge)](#-compatibility)
-[![Checks](https://img.shields.io/badge/offline%20checks-406%20passing-3DA639?style=for-the-badge)](Tests/run.sh)
+[![Checks](https://img.shields.io/badge/offline%20checks-454%20passing-3DA639?style=for-the-badge)](Tests/run.sh)
 [![Discord](https://img.shields.io/badge/Discord-Join%20the%20server-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/xJBnDmv59)
 
-**Version 1.72** · MIT · Lua 5.1 · Retail / Classic / Forever · 406 offline checks
+**Version 1.73** · MIT · Lua 5.1 · Retail / Classic / Forever · 454 offline checks
 
 <img src="https://media.forgecdn.net/attachments/2211/911/image-png.png" width="100%" alt="NameplateSCT">
 
@@ -56,18 +56,39 @@ plate — and an optional screen area for when you play without nameplates.
 
 🧹 **No clutter** — one self-contained addon; libraries are vendored, no external dependencies.
 
-## 🆕 What's new in 1.72
+## 🆕 What's new in 1.73
 
-A maintenance release focused on WoW-aware static analysis and defensive widget handling.
+Every number is now gated on evidence the client fired for **you** — and the procs that ride your
+auto attacks draw again.
 
-- **Masque integration is fully typed.** `wowlua_ls` can now verify the optional icon-group
-  `AddButton`, `RemoveButton` and `ReSkin` calls without suppressing diagnostics.
-- **Selection menus have explicit shared-state types**, and button-label painting now tolerates a
-  missing button or label instead of raising during a refresh.
-- **All seven client TOCs report 1.72.** The in-game About page and sidebar read that metadata
+- **Windfury, seals and weapon procs draw.** On Forever the only damage source is `UNIT_COMBAT`,
+  which reports the victim and the amount but no attacker. A proc is a spell hit with no cast behind
+  it, so nothing could vouch for it and it was refused. It is now admitted inside the window your
+  own swing timer opened (never an estimate from attack speed) — on your current target, while your
+  auto attack is running, at most two numbers per swing, which is exactly a Windfury proc's two
+  extra attacks. A plain physical swing in that window is still refused.
+- **White swings need your swing timer.** The attack-speed fallback no longer admits a hit once the
+  client has shown it reports `PLAYER_SWING`, and a stamp only authorises the kind of attack that
+  produced it — an Auto Shot stamp cannot consume a melee hit, and vice versa. Swing windows are now
+  0.10 s instead of 0.20 s: a solo test kept drawing at 0.05 s, so the damage arrives with the stamp,
+  and 0.10 s is the floor that still covers a slow client.
+- **Healing was the biggest raid leak and is tightened.** The strict direct-heal window drops from
+  1.6 s to 0.8 s, and a HoT's tail now admits one number per tick instead of *every* heal the
+  recipient takes for 12 s — with several healers on the same tank that was dozens of other people's
+  numbers from a single cast.
+- **Your pet's numbers follow its own attack speed** instead of a flat 0.75 s interval.
+- **Raptor Strike and friends read as the ability.** Heroic Strike, Cleave, Maul, Mongoose Bite and
+  Raptor Strike ride your next swing and consume it; the client's separate report of that swing no
+  longer draws a white number, and the ability's hit keeps its icon.
+- **A zero is never a number.** Both damage paths drop a zero amount, matching Blizzard's own
+  floating text. A fully absorbed hit still draws, because its value lives in the absorbed amount.
+- **The dashboard tells you which side of the client a hit came from:** swing stamps, admitted
+  procs, the measured stamp-to-damage histogram, your latency, an action histogram, and a **Window
+  probe** that narrows the swing windows in game for testing.
+- **All seven client TOCs report 1.73.** The in-game About page and sidebar read that metadata
   directly, so there is no duplicated release-version literal in Lua.
-- **Verification is current:** no `wowlua_ls` errors or warnings, all 60 Lua files parse with Lua
-  5.1, and the runtime harness passes 406 checks. `luacheck` is not used.
+- **Verification is current:** no `wowlua_ls` errors or warnings, every Lua file parses with Lua
+  5.1, and the runtime harness passes 454 checks. `luacheck` is not used.
 
 ## 🧩 Compatibility
 
@@ -329,7 +350,7 @@ Most players want **Fountain** for abilities and **Vertical Up** for crits, whic
 
 ## 🧪 Quality
 
-🧪 **406 offline checks** drive real events through the combat path: event source, secret values,
+🧪 **454 offline checks** drive real events through the combat path: event source, secret values,
 de-duplication, misses, thresholds, off-target styling, the shadow, the preview, the settings
 audit and the window itself.
 
@@ -398,7 +419,7 @@ shadow, off-target styling, spell icons (Masque-skinned), filters and profiles.
 
 Four extra animation styles — Arc, Sway, Wave and Classic — on top of the original set.
 
-A three-gate offline verification suite: `wowlua_ls`, a 406-check Lua 5.1 runtime harness and
+A three-gate offline verification suite: `wowlua_ls`, a 454-check Lua 5.1 runtime harness and
 `luac5.1` syntax checks. `luacheck` is intentionally not used; `wowlua_ls` supplies the
 WoW-aware diagnostics.
 
@@ -413,7 +434,7 @@ Once the code is stable, run the final gates:
 
 ```bash
 wowlua_ls check .                          # final whole-addon diagnostics
-bash Tests/run.sh                          # 406 runtime checks
+bash Tests/run.sh                          # 454 runtime checks
 shopt -s globstar nullglob
 luac5.1 -p **/*.lua                        # syntax for addon, tests, and vendored libraries
 ```

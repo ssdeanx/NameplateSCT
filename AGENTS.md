@@ -3,7 +3,7 @@
 Orientation for any agent or automation session working in this repository.
 
 NameplateSCT — a World of Warcraft addon that draws scrolling combat text on nameplates or a
-screen area. Version 1.72. Read `CHANGELOG.md` first: its newest entry is the current state.
+screen area. Version 1.73. Read `CHANGELOG.md` first: its newest entry is the current state.
 
 ## 1. Verification workflow (LSP-first)
 
@@ -22,7 +22,7 @@ During implementation, use the language server as the fast inner loop:
 | Command | Proves | Expected |
 | :--- | :--- | :--- |
 | `wowlua_ls check .` | final whole-addon diagnostic pass | `No errors or warnings` (12 files, 47 library files skipped) |
-| `bash Tests/run.sh` | runtime behaviour | `406 checks, 0 failed` |
+| `bash Tests/run.sh` | runtime behaviour | `454 checks, 0 failed` |
 | `luac5.1 -p <file>` | syntax per changed file, or all Lua files for release | silent |
 
 Run all three once the code is stable and before claiming a change works. `luacheck` is
@@ -139,6 +139,18 @@ applicable) → `DisplayText` (resolve plate or screen-area anchor) → `Animate
 - `UNIT_COMBAT` carries `flagText` (`CRITICAL`, `CRUSHING`, `GLANCING`, `ABSORB`, `BLOCK`,
   `RESIST`), which is the same string Blizzard's `CombatFeedback_OnCombatEvent` reads. Crit
   colour, crit sizing and crit animations therefore work on Forever; they are not combat-log-only.
+- **The main chunk is on Lua 5.1's 200-local ceiling.** Adding three file-level locals in 1.73
+  broke loading with `main function has more than 200 local variables` (the harness reports it at
+  its first `dofile`). New file-level state must be folded into an existing table — `swingCarry`,
+  `SWING_WINDOW`, `attributedSpell`, `randomOffset` were merged for exactly this reason.
+- `UNIT_COMBAT` carries no attacker, so attribution on the restricted path is made only from plain
+  signals: your casts, your auras, threat, and `C_SwingTimer`'s `PLAYER_SWING`. Two rules in
+  `isYourDamageOrMiss` are easy to weaken by accident: a strict white hit is admitted only while a
+  `PLAYER_SWING` stamp of the matching kind (`swingType`: melee vs Ranged) is pending — the
+  attack-speed beat model runs only for a client that never fired that event — Priority 4b admits
+  on-hit procs (Windfury, seals) inside the same stamp's window, and the converted-swing check
+  refuses the swing a next-swing ability (`NEXT_SWING_ABILITIES`) consumed. A `UNIT_COMBAT` amount
+  is secret, so no rule may test it — a zero is prevented structurally, never compared.
 - Blizzard's floating combat text is **not** gated by the per-category CVars on the modern
   clients. `CombatTextTypeInfo` declares `DAMAGE`, `DAMAGE_CRIT`, `SPELL_DAMAGE` and the `HEAL`
   entries with `show = 1` and **no `cvar`**, so writing `floatingCombatTextCombatDamage_v2`
