@@ -2,14 +2,14 @@
 
 **Your damage numbers, on the nameplate they actually landed on.**
 
-[![Version](https://img.shields.io/badge/version-1.73-FF8D0A?style=for-the-badge)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.74-FF8D0A?style=for-the-badge)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-3DA639?style=for-the-badge)](LICENSE)
 [![Lua](https://img.shields.io/badge/Lua-5.1-2C2D72?style=for-the-badge)](https://www.lua.org/)
 [![Clients](https://img.shields.io/badge/WoW-Retail%20%7C%20Classic%20%7C%20Forever-4A90D9?style=for-the-badge)](#-compatibility)
 [![Checks](https://img.shields.io/badge/offline%20checks-454%20passing-3DA639?style=for-the-badge)](Tests/run.sh)
 [![Discord](https://img.shields.io/badge/Discord-Join%20the%20server-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/xJBnDmv59)
 
-**Version 1.73** · MIT · Lua 5.1 · Retail / Classic / Forever · 454 offline checks
+**Version 1.74** · MIT · Lua 5.1 · Retail / Classic / Forever · 454 offline checks
 
 <img src="https://media.forgecdn.net/attachments/2211/911/image-png.png" width="100%" alt="NameplateSCT">
 
@@ -56,7 +56,16 @@ plate — and an optional screen area for when you play without nameplates.
 
 🧹 **No clutter** — one self-contained addon; libraries are vendored, no external dependencies.
 
-## 🆕 What's new in 1.73
+## 🆕 What's new in 1.74
+
+Maintenance release focused on static-analysis hygiene, secret-access guards, and version alignment.
+
+- **Pre-guarded `UnitAttackSpeed` results (`NameplateSCT.lua`)** — `strictSwingGap` and `isYourDamageOrMiss` now wrap `pcall(UnitAttackSpeed, ...)` returns in `canaccessvalue(...)` before inspecting numeric bounds.
+- **Cleaner static-analysis annotations (`NameplateSCT.lua`, `.wowluarc.json`)** — declared `screenAnchors`, `migratedSettings`, `defaultsUpdated`, and `castFrame` on `NameplateSCT`, added `NameplateSCTFontString` and `NameplateSCTIcon` classes, narrowed `castFrame` in `RegisterCastAttribution`, added `@return` annotations to `DrawHeal`, `HealEvent`, and `iconTexture`, and removed `multi-return-projection` from `.wowluarc.json`.
+- **All seven client TOCs report 1.74.** The in-game About page and sidebar read that metadata directly.
+- **Verification is current:** `wowlua_ls check .` passes with no errors or warnings, `luac5.1 -p` passes on all Lua files, and `bash Tests/run.sh` passes 454 checks.
+
+## 📋 Earlier in 1.73
 
 Every number is now gated on evidence the client fired for **you** — and the procs that ride your
 auto attacks draw again.

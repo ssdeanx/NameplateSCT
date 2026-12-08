@@ -18,11 +18,55 @@ local MSQ = LibStub("Masque", true)
 ---@class NameplateSCTFrame : Frame
 ---@field MSQGroup any
 
+---@class NameplateSCTIcon : Texture
+---@field button Button
+---@field anchorFrame Frame?
+---@field unit string?
+---@field guid string?
+
+---@class NameplateSCTFontString : FontString
+---@field shadow FontString?
+---@field icon NameplateSCTIcon
+---@field distance any
+---@field arcTop any
+---@field arcBottom any
+---@field arcXDist any
+---@field arcSweep number
+---@field swayWidth number
+---@field waveWidth number
+---@field trajectoryDirection number
+---@field rainfallX number
+---@field rainfallStartY number
+---@field fireworksAngle number
+---@field fireworksDistance number
+---@field deflection any
+---@field numShakes any
+---@field animation string?
+---@field animatingDuration any
+---@field animatingStartTime any
+---@field anchorFrame any
+---@field unit string?
+---@field guid string?
+---@field NSCTText any
+---@field pow boolean?
+---@field startHeight any
+---@field NSCTFontSize any
+---@field strata string?
+---@field screenMode boolean?
+---@field targetCheckedAt number?
+---@field targetValue boolean?
+---@field deadCheckedAt number?
+---@field deadValue boolean?
+
 ---@class NameplateSCT : AceAddon-3.0, AceConsole-3.0, AceEvent-3.0
 ---@field db any
 ---@field frame NameplateSCTFrame
 ---@field W any palette and widget helpers, installed by Options/Widgets.lua
 ---@field OpenDashboard (fun(self: NameplateSCT))? installed by Options/Settings.lua
+---@field screenAnchors table?
+---@field migratedSettings boolean?
+---@field defaultsUpdated boolean?
+---@field castFrame Frame?
 local NameplateSCT = AceAddon:NewAddon("NameplateSCT", "AceConsole-3.0", "AceEvent-3.0")
 -- AceAddon keeps the addon table in its own registry; it does NOT publish it under the
 -- addon's name. Options/Widgets.lua and Options/Settings.lua look the object up as
@@ -814,7 +858,7 @@ end
 -- amount is passed to both sinks by identity and never formatted - and takes its own size,
 -- distance, angle, colour and opacity. Exactly one shadow is ever drawn: while the custom
 -- one is on, the client's own offset copy is switched off.
----@param fontString FontString
+---@param fontString NameplateSCTFontString
 ---@param size number?
 local function applyShadow(fontString, size)
 	local shadow = fontString.shadow
@@ -849,9 +893,12 @@ NameplateSCT.GetFontPath = getFontPath
 NameplateSCT.hexToRGB = hexToRGB
 NameplateSCT.applyShadow = applyShadow
 
+---@type NameplateSCTFontString[]
 local fontStringCache = {}
 local frameCounter = 0
+---@return NameplateSCTFontString
 local function getFontString()
+	---@type NameplateSCTFontString
 	local fontString
 	local fontStringFrame
 	if (next(fontStringCache)) then
@@ -861,7 +908,7 @@ local function getFontString()
 		fontStringFrame = CreateFrame("Frame", nil, UIParent)
 		fontStringFrame:SetFrameStrata(NameplateSCT:GetStrata(NameplateSCT.db.profile.strata.target))
 		fontStringFrame:SetFrameLevel(frameCounter)
-		fontString = fontStringFrame:CreateFontString()
+		fontString = fontStringFrame:CreateFontString() --[[@as NameplateSCTFontString]]
 		fontString:SetParent(fontStringFrame)
 	end
 
@@ -881,7 +928,7 @@ local function getFontString()
 	if NameplateSCT.db.profile.showIcon then
 		local frame = fontString:GetParent()
 		if not fontString.icon then
-			fontString.icon = frame:CreateTexture(nil, "OVERLAY")
+			fontString.icon = frame:CreateTexture(nil, "OVERLAY") --[[@as NameplateSCTIcon]]
 		end
 		fontString.icon:SetAlpha(1)
 		fontString.icon:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark")
@@ -908,6 +955,7 @@ local function getFontString()
 	return fontString
 end
 
+---@param fontString NameplateSCTFontString
 local function recycleFontString(fontString)
 	fontString:SetAlpha(0)
 	fontString:Hide()
@@ -1447,9 +1495,10 @@ end
 -- that registration needs a plain frame. The previous attempt went through the addon
 -- object inside a pcall, failed silently, and never registered anything.
 function NameplateSCT:RegisterCastAttribution()
-	if not self.castFrame then
-		self.castFrame = CreateFrame("Frame")
-		self.castFrame:SetScript("OnEvent", function(_, event, ...)
+	local castFrame = self.castFrame
+	if not castFrame then
+		castFrame = CreateFrame("Frame")
+		castFrame:SetScript("OnEvent", function(_, event, ...)
 			if event == "UNIT_SPELLCAST_SENT" then
 				NameplateSCT:UNIT_SPELLCAST_SENT(event, ...)
 			elseif event == "UNIT_SPELLCAST_START" then
@@ -1464,9 +1513,9 @@ function NameplateSCT:RegisterCastAttribution()
 				NameplateSCT:UNIT_SPELLCAST_SUCCEEDED(event, ...)
 			end
 		end)
+		self.castFrame = castFrame
 	end
 
-	local castFrame = self.castFrame
 	local unitEvents = {
 		"UNIT_SPELLCAST_SENT",
 		"UNIT_SPELLCAST_START",
@@ -1670,6 +1719,9 @@ end
 local TARGET_CACHE_SECONDS = 0.2
 local DEAD_CACHE_SECONDS = 0.25
 
+---@param fontString NameplateSCTFontString
+---@param now number
+---@return boolean?
 local function fontStringTargetState(fontString, now)
 	if fontString.targetCheckedAt and (now - fontString.targetCheckedAt) < TARGET_CACHE_SECONDS then
 		return fontString.targetValue
@@ -1681,6 +1733,9 @@ local function fontStringTargetState(fontString, now)
 	return isTarget
 end
 
+---@param fontString NameplateSCTFontString
+---@param now number
+---@return boolean?
 local function fontStringDeadState(fontString, now)
 	if fontString.deadCheckedAt and (now - fontString.deadCheckedAt) < DEAD_CACHE_SECONDS then
 		return fontString.deadValue
@@ -1810,7 +1865,8 @@ local function AnimationOnUpdate()
 					-- Rises like the vertical style while sweeping out to one side.
 					local direction = fontString.trajectoryDirection or 1
 					_, yOffset = verticalPath(elapsed, fontString.animatingDuration, fontString.distance)
-					xOffset = direction * LibEasing.OutQuint(elapsed, 0, fontString.arcSweep, fontString.animatingDuration)
+					xOffset = direction *
+						LibEasing.OutQuint(elapsed, 0, fontString.arcSweep, fontString.animatingDuration)
 				elseif (fontString.animation == "sway") then
 					-- Rises while drifting out to one side and back.
 					local direction = fontString.trajectoryDirection or 1
@@ -1839,14 +1895,15 @@ local function AnimationOnUpdate()
 					elseif fontString.screenMode then
 						-- Screen mode: the anchor is already the configured area, so only the
 						-- jitter applies.
-						fontString:SetPoint("CENTER", fontString.anchorFrame, "CENTER", xOffset + randomOffset.x[fontString],
+						fontString:SetPoint("CENTER", fontString.anchorFrame, "CENTER",
+							xOffset + randomOffset.x[fontString],
 							yOffset + randomOffset.y[fontString])
 					else
 						if fontString.unit == "player" then -- player frame
 							fontString:SetPoint("CENTER", fontString.anchorFrame, "CENTER",
 								NameplateSCT.db.profile.xOffsetPersonal + xOffset + randomOffset.x[fontString],
 								NameplateSCT.db.profile.yOffsetPersonal + yOffset + randomOffset.y[fontString]) -- Only allows for adjusting vertical offset
-						else                                                     -- nameplate frames
+						else                                                            -- nameplate frames
 							fontString:SetPoint("CENTER", fontString.anchorFrame, "CENTER",
 								NameplateSCT.db.profile.xOffset + xOffset + randomOffset.x[fontString],
 								NameplateSCT.db.profile.yOffset + yOffset + randomOffset.y[fontString])
@@ -1867,6 +1924,10 @@ local function AnimationOnUpdate()
 end
 
 local arcDirection = 1
+---@param fontString NameplateSCTFontString
+---@param anchorFrame Frame|string?
+---@param duration number
+---@param animation string?
 function NameplateSCT:Animate(fontString, anchorFrame, duration, animation)
 	animation = animation or "verticalUp"
 	-- A profile saved before a style was added or removed can still name one that no longer has
@@ -2206,7 +2267,7 @@ local STRICT_PET_SWING_GAP = 0.75
 
 -- Auto-repeat attacks tracked as white swings / ranged auto-shots rather than abilities.
 local AUTO_REPEAT_SPELLS = {
-	[75] = true,   -- Auto Shot
+	[75] = true, -- Auto Shot
 	[2764] = true, -- Throw
 	[3018] = true, -- Shoot
 	[5019] = true, -- Shoot (Wand)
@@ -2217,80 +2278,80 @@ local AUTO_REPEAT_SPELLS = {
 -- yours and becomes that swing, so the client's separate report of the swing carries no white
 -- damage: the number belongs to the ability.
 local NEXT_SWING_ABILITIES = {
-	[78] = true,     -- Heroic Strike
-	[284] = true,    -- Heroic Strike (rank 2)
-	[285] = true,    -- Heroic Strike (rank 3)
-	[845] = true,    -- Cleave
-	[1495] = true,   -- Mongoose Bite
-	[1608] = true,   -- Heroic Strike (rank 4)
-	[2973] = true,   -- Raptor Strike
-	[6807] = true,   -- Maul
-	[6808] = true,   -- Maul (rank 2)
-	[6809] = true,   -- Maul (rank 3)
-	[7369] = true,   -- Cleave (rank 2)
-	[8972] = true,   -- Maul (rank 4)
-	[9745] = true,   -- Maul (rank 5)
-	[9880] = true,   -- Maul (rank 6)
-	[9881] = true,   -- Maul (rank 7)
-	[11564] = true,  -- Heroic Strike (rank 5)
-	[11565] = true,  -- Heroic Strike (rank 6)
-	[11566] = true,  -- Heroic Strike (rank 7)
-	[11567] = true,  -- Heroic Strike (rank 8)
-	[11608] = true,  -- Cleave (rank 3)
-	[11609] = true,  -- Cleave (rank 4)
-	[11610] = true,  -- Cleave (rank 5)
-	[14260] = true,  -- Raptor Strike (rank 2)
-	[14261] = true,  -- Raptor Strike (rank 3)
-	[14262] = true,  -- Raptor Strike (rank 4)
-	[14263] = true,  -- Raptor Strike (rank 5)
-	[14269] = true,  -- Mongoose Bite (rank 2)
-	[14270] = true,  -- Mongoose Bite (rank 3)
-	[14271] = true,  -- Mongoose Bite (rank 4)
-	[20569] = true,  -- Cleave (rank 6)
-	[25231] = true,  -- Cleave (rank 7)
-	[25286] = true,  -- Heroic Strike (rank 9)
-	[26996] = true,  -- Maul (rank 8)
-	[27014] = true,  -- Raptor Strike (rank 6)
-	[29707] = true,  -- Heroic Strike (rank 10)
-	[30324] = true,  -- Heroic Strike (rank 11)
-	[36916] = true,  -- Mongoose Bite (rank 5)
-	[47449] = true,  -- Heroic Strike (rank 12)
-	[47450] = true,  -- Heroic Strike (rank 13)
-	[47519] = true,  -- Cleave (rank 8)
-	[47520] = true,  -- Cleave (rank 9)
-	[48479] = true,  -- Maul (rank 9)
-	[48480] = true,  -- Maul (rank 10)
-	[48995] = true,  -- Raptor Strike (rank 7)
-	[48996] = true,  -- Raptor Strike (rank 8)
+	[78] = true, -- Heroic Strike
+	[284] = true, -- Heroic Strike (rank 2)
+	[285] = true, -- Heroic Strike (rank 3)
+	[845] = true, -- Cleave
+	[1495] = true, -- Mongoose Bite
+	[1608] = true, -- Heroic Strike (rank 4)
+	[2973] = true, -- Raptor Strike
+	[6807] = true, -- Maul
+	[6808] = true, -- Maul (rank 2)
+	[6809] = true, -- Maul (rank 3)
+	[7369] = true, -- Cleave (rank 2)
+	[8972] = true, -- Maul (rank 4)
+	[9745] = true, -- Maul (rank 5)
+	[9880] = true, -- Maul (rank 6)
+	[9881] = true, -- Maul (rank 7)
+	[11564] = true, -- Heroic Strike (rank 5)
+	[11565] = true, -- Heroic Strike (rank 6)
+	[11566] = true, -- Heroic Strike (rank 7)
+	[11567] = true, -- Heroic Strike (rank 8)
+	[11608] = true, -- Cleave (rank 3)
+	[11609] = true, -- Cleave (rank 4)
+	[11610] = true, -- Cleave (rank 5)
+	[14260] = true, -- Raptor Strike (rank 2)
+	[14261] = true, -- Raptor Strike (rank 3)
+	[14262] = true, -- Raptor Strike (rank 4)
+	[14263] = true, -- Raptor Strike (rank 5)
+	[14269] = true, -- Mongoose Bite (rank 2)
+	[14270] = true, -- Mongoose Bite (rank 3)
+	[14271] = true, -- Mongoose Bite (rank 4)
+	[20569] = true, -- Cleave (rank 6)
+	[25231] = true, -- Cleave (rank 7)
+	[25286] = true, -- Heroic Strike (rank 9)
+	[26996] = true, -- Maul (rank 8)
+	[27014] = true, -- Raptor Strike (rank 6)
+	[29707] = true, -- Heroic Strike (rank 10)
+	[30324] = true, -- Heroic Strike (rank 11)
+	[36916] = true, -- Mongoose Bite (rank 5)
+	[47449] = true, -- Heroic Strike (rank 12)
+	[47450] = true, -- Heroic Strike (rank 13)
+	[47519] = true, -- Cleave (rank 8)
+	[47520] = true, -- Cleave (rank 9)
+	[48479] = true, -- Maul (rank 9)
+	[48480] = true, -- Maul (rank 10)
+	[48995] = true, -- Raptor Strike (rank 7)
+	[48996] = true, -- Raptor Strike (rank 8)
 }
 
 -- Helpful non-healing buffs, dispels, resurrections and utility spells that must never
 -- open a healing attribution window just because IsSpellHelpful returns true.
 local NON_HEAL_HELPFUL_SPELLS = {
-	[130] = true,   -- Slow Fall
-	[131] = true,   -- Water Breathing
-	[467] = true,   -- Thorns
-	[469] = true,   -- Commanding Shout
-	[475] = true,   -- Remove Curse
-	[527] = true,   -- Purify / Dispel Magic
-	[528] = true,   -- Dispel Magic / Cure Disease
-	[546] = true,   -- Water Walking
-	[1022] = true,  -- Blessing of Protection
-	[1044] = true,  -- Blessing of Freedom
-	[1126] = true,  -- Mark of the Wild
-	[1243] = true,  -- Power Word: Fortitude
-	[1459] = true,  -- Arcane Intellect
-	[2006] = true,  -- Resurrection
-	[2008] = true,  -- Ancestral Spirit
-	[3411] = true,  -- Intervene
-	[3714] = true,  -- Path of Frost
-	[4987] = true,  -- Cleanse
-	[5118] = true,  -- Aspect of the Cheetah
-	[5697] = true,  -- Unending Breath
-	[6346] = true,  -- Fear Ward
-	[6673] = true,  -- Battle Shout
-	[6940] = true,  -- Blessing of Sacrifice
-	[7328] = true,  -- Redemption
+	[130] = true, -- Slow Fall
+	[131] = true, -- Water Breathing
+	[467] = true, -- Thorns
+	[469] = true, -- Commanding Shout
+	[475] = true, -- Remove Curse
+	[527] = true, -- Purify / Dispel Magic
+	[528] = true, -- Dispel Magic / Cure Disease
+	[546] = true, -- Water Walking
+	[1022] = true, -- Blessing of Protection
+	[1044] = true, -- Blessing of Freedom
+	[1126] = true, -- Mark of the Wild
+	[1243] = true, -- Power Word: Fortitude
+	[1459] = true, -- Arcane Intellect
+	[2006] = true, -- Resurrection
+	[2008] = true, -- Ancestral Spirit
+	[3411] = true, -- Intervene
+	[3714] = true, -- Path of Frost
+	[4987] = true, -- Cleanse
+	[5118] = true, -- Aspect of the Cheetah
+	[5697] = true, -- Unending Breath
+	[6346] = true, -- Fear Ward
+	[6673] = true, -- Battle Shout
+	[6940] = true, -- Blessing of Sacrifice
+	[7328] = true, -- Redemption
 	[10060] = true, -- Power Infusion
 	[19574] = true, -- Bestial Wrath
 	[19740] = true, -- Blessing of Might
@@ -2311,28 +2372,28 @@ local NON_HEAL_HELPFUL_SPELLS = {
 
 -- Healing over time, ground-heal and passive-heal spells whose ticks continue past the initial cast.
 local HOT_HEAL_SPELLS = {
-	[139] = true,    -- Renew
-	[724] = true,    -- Lightwell
-	[740] = true,    -- Tranquility
-	[774] = true,    -- Rejuvenation
-	[974] = true,    -- Earth Shield
-	[5394] = true,   -- Healing Stream Totem
-	[8936] = true,   -- Regrowth
-	[28880] = true,  -- Gift of the Naaru
-	[33076] = true,  -- Prayer of Mending
-	[33763] = true,  -- Lifebloom
-	[48438] = true,  -- Wild Growth
-	[51945] = true,  -- Earthliving
-	[53563] = true,  -- Beacon of Light
-	[59542] = true,  -- Gift of the Naaru
-	[59543] = true,  -- Gift of the Naaru
-	[59544] = true,  -- Gift of the Naaru
-	[59545] = true,  -- Gift of the Naaru
-	[59547] = true,  -- Gift of the Naaru
-	[59548] = true,  -- Gift of the Naaru
-	[61295] = true,  -- Riptide
-	[64843] = true,  -- Divine Hymn
-	[73920] = true,  -- Healing Rain
+	[139] = true, -- Renew
+	[724] = true, -- Lightwell
+	[740] = true, -- Tranquility
+	[774] = true, -- Rejuvenation
+	[974] = true, -- Earth Shield
+	[5394] = true, -- Healing Stream Totem
+	[8936] = true, -- Regrowth
+	[28880] = true, -- Gift of the Naaru
+	[33076] = true, -- Prayer of Mending
+	[33763] = true, -- Lifebloom
+	[48438] = true, -- Wild Growth
+	[51945] = true, -- Earthliving
+	[53563] = true, -- Beacon of Light
+	[59542] = true, -- Gift of the Naaru
+	[59543] = true, -- Gift of the Naaru
+	[59544] = true, -- Gift of the Naaru
+	[59545] = true, -- Gift of the Naaru
+	[59547] = true, -- Gift of the Naaru
+	[59548] = true, -- Gift of the Naaru
+	[61295] = true, -- Riptide
+	[64843] = true, -- Divine Hymn
+	[73920] = true, -- Healing Rain
 	[108280] = true, -- Healing Tide Totem
 	[115151] = true, -- Renewing Mist
 	[121093] = true, -- Gift of the Naaru
@@ -2346,45 +2407,45 @@ local HOT_HEAL_SPELLS = {
 -- Self-centered heals that only ever heal the caster (or caster + pet for Exhilaration), so
 -- they must not open a window that admits other players' heals on nearby allies.
 local SELF_ONLY_HEAL_SPELLS = {
-	[5512] = "self",         -- Create Healthstone
-	[6262] = "self",         -- Healthstone
-	[12975] = "self",        -- Last Stand
-	[19236] = "self",        -- Desperate Prayer
-	[22842] = "self",        -- Frenzied Regeneration
-	[34428] = "self",        -- Victory Rush
-	[49998] = "self",        -- Death Strike
-	[108238] = "self",       -- Renewal
+	[5512] = "self",       -- Create Healthstone
+	[6262] = "self",       -- Healthstone
+	[12975] = "self",      -- Last Stand
+	[19236] = "self",      -- Desperate Prayer
+	[22842] = "self",      -- Frenzied Regeneration
+	[34428] = "self",      -- Victory Rush
+	[49998] = "self",      -- Death Strike
+	[108238] = "self",     -- Renewal
 	[109304] = "self_or_pet", -- Exhilaration
-	[185311] = "self",       -- Crimson Vial
-	[202168] = "self",       -- Impending Victory
-	[234153] = "self",       -- Drain Life
+	[185311] = "self",     -- Crimson Vial
+	[202168] = "self",     -- Impending Victory
+	[234153] = "self",     -- Drain Life
 }
 
 -- Multi-target, splash, beacon or totem heals that legitimately land on friendly units other
 -- than a single explicit target.
 local AOE_HEAL_SPELLS = {
-	[596] = true,    -- Prayer of Healing
-	[724] = true,    -- Lightwell
-	[740] = true,    -- Tranquility
-	[1064] = true,   -- Chain Heal
-	[5394] = true,   -- Healing Stream Totem
-	[15237] = true,  -- Holy Nova
-	[15286] = true,  -- Vampiric Embrace
-	[28880] = true,  -- Gift of the Naaru
-	[33076] = true,  -- Prayer of Mending
-	[34861] = true,  -- Circle of Healing / Holy Word: Sanctify
-	[48438] = true,  -- Wild Growth
-	[59542] = true,  -- Gift of the Naaru
-	[59543] = true,  -- Gift of the Naaru
-	[59544] = true,  -- Gift of the Naaru
-	[59545] = true,  -- Gift of the Naaru
-	[59547] = true,  -- Gift of the Naaru
-	[59548] = true,  -- Gift of the Naaru
-	[64843] = true,  -- Divine Hymn
-	[73920] = true,  -- Healing Rain
-	[85222] = true,  -- Light of Dawn
-	[88685] = true,  -- Holy Word: Sanctify
-	[98008] = true,  -- Spirit Link Totem
+	[596] = true, -- Prayer of Healing
+	[724] = true, -- Lightwell
+	[740] = true, -- Tranquility
+	[1064] = true, -- Chain Heal
+	[5394] = true, -- Healing Stream Totem
+	[15237] = true, -- Holy Nova
+	[15286] = true, -- Vampiric Embrace
+	[28880] = true, -- Gift of the Naaru
+	[33076] = true, -- Prayer of Mending
+	[34861] = true, -- Circle of Healing / Holy Word: Sanctify
+	[48438] = true, -- Wild Growth
+	[59542] = true, -- Gift of the Naaru
+	[59543] = true, -- Gift of the Naaru
+	[59544] = true, -- Gift of the Naaru
+	[59545] = true, -- Gift of the Naaru
+	[59547] = true, -- Gift of the Naaru
+	[59548] = true, -- Gift of the Naaru
+	[64843] = true, -- Divine Hymn
+	[73920] = true, -- Healing Rain
+	[85222] = true, -- Light of Dawn
+	[88685] = true, -- Holy Word: Sanctify
+	[98008] = true, -- Spirit Link Totem
 	[108280] = true, -- Healing Tide Totem
 	[110744] = true, -- Divine Star
 	[114165] = true, -- Holy Prism
@@ -2411,9 +2472,9 @@ local AOE_HEAL_SPELLS = {
 
 -- Spells that can deal damage even when the client also considers them helpful.
 local DUAL_USE_DAMAGE_SPELLS = {
-	[15237] = true,  -- Holy Nova
-	[20473] = true,  -- Holy Shock
-	[47540] = true,  -- Penance
+	[15237] = true, -- Holy Nova
+	[20473] = true, -- Holy Shock
+	[47540] = true, -- Penance
 	[110744] = true, -- Divine Star
 	[120644] = true, -- Halo
 	[132157] = true, -- Holy Nova
@@ -2425,44 +2486,44 @@ local DUAL_USE_DAMAGE_SPELLS = {
 -- Multi-target, cleave, chain or placed AoE offensive spells that hit units other than the
 -- current single target.
 local AOE_DAMAGE_SPELLS = {
-	[10] = true,     -- Blizzard
-	[120] = true,    -- Cone of Cold
-	[421] = true,    -- Chain Lightning
-	[779] = true,    -- Swipe
-	[845] = true,    -- Cleave
-	[1449] = true,   -- Arcane Explosion
-	[1535] = true,   -- Fire Nova
-	[1680] = true,   -- Whirlwind
-	[1949] = true,   -- Hellfire
-	[2120] = true,   -- Flamestrike
-	[2643] = true,   -- Multi-Shot
-	[3599] = true,   -- Searing Totem
-	[5740] = true,   -- Rain of Fire
-	[6343] = true,   -- Thunder Clap
-	[8190] = true,   -- Magma Totem
-	[11113] = true,  -- Blast Wave
-	[12328] = true,  -- Sweeping Strikes
-	[13813] = true,  -- Explosive Trap
-	[13877] = true,  -- Blade Flurry
-	[15237] = true,  -- Holy Nova
-	[16914] = true,  -- Hurricane
-	[20424] = true,  -- Seals of Command / Hammer of the Righteous
-	[26573] = true,  -- Consecration
-	[27243] = true,  -- Seed of Corruption
-	[42223] = true,  -- Rain of Fire
-	[43265] = true,  -- Death and Decay
-	[46968] = true,  -- Shockwave
-	[47897] = true,  -- Shadowflame
-	[48045] = true,  -- Mind Sear
-	[48505] = true,  -- Starfall
-	[49184] = true,  -- Howling Blast
-	[50842] = true,  -- Pestilence
-	[51490] = true,  -- Thunderstorm
-	[51723] = true,  -- Fan of Knives
-	[53385] = true,  -- Divine Storm
-	[53595] = true,  -- Hammer of the Righteous
-	[61882] = true,  -- Earthquake
-	[77758] = true,  -- Thrash
+	[10] = true,  -- Blizzard
+	[120] = true, -- Cone of Cold
+	[421] = true, -- Chain Lightning
+	[779] = true, -- Swipe
+	[845] = true, -- Cleave
+	[1449] = true, -- Arcane Explosion
+	[1535] = true, -- Fire Nova
+	[1680] = true, -- Whirlwind
+	[1949] = true, -- Hellfire
+	[2120] = true, -- Flamestrike
+	[2643] = true, -- Multi-Shot
+	[3599] = true, -- Searing Totem
+	[5740] = true, -- Rain of Fire
+	[6343] = true, -- Thunder Clap
+	[8190] = true, -- Magma Totem
+	[11113] = true, -- Blast Wave
+	[12328] = true, -- Sweeping Strikes
+	[13813] = true, -- Explosive Trap
+	[13877] = true, -- Blade Flurry
+	[15237] = true, -- Holy Nova
+	[16914] = true, -- Hurricane
+	[20424] = true, -- Seals of Command / Hammer of the Righteous
+	[26573] = true, -- Consecration
+	[27243] = true, -- Seed of Corruption
+	[42223] = true, -- Rain of Fire
+	[43265] = true, -- Death and Decay
+	[46968] = true, -- Shockwave
+	[47897] = true, -- Shadowflame
+	[48045] = true, -- Mind Sear
+	[48505] = true, -- Starfall
+	[49184] = true, -- Howling Blast
+	[50842] = true, -- Pestilence
+	[51490] = true, -- Thunderstorm
+	[51723] = true, -- Fan of Knives
+	[53385] = true, -- Divine Storm
+	[53595] = true, -- Hammer of the Righteous
+	[61882] = true, -- Earthquake
+	[77758] = true, -- Thrash
 	[101546] = true, -- Spinning Crane Kick
 	[106785] = true, -- Swipe
 	[106830] = true, -- Thrash
@@ -2490,17 +2551,17 @@ local AOE_DAMAGE_SPELLS = {
 
 -- Ground/totem AoE effects whose damage arrives over several seconds after the cast.
 local GROUND_AOE_DAMAGE_SPELLS = {
-	[10] = true,     -- Blizzard
-	[2120] = true,   -- Flamestrike
-	[5740] = true,   -- Rain of Fire
-	[8190] = true,   -- Magma Totem
-	[13813] = true,  -- Explosive Trap
-	[16914] = true,  -- Hurricane
-	[26573] = true,  -- Consecration
-	[42223] = true,  -- Rain of Fire
-	[43265] = true,  -- Death and Decay
-	[48505] = true,  -- Starfall
-	[61882] = true,  -- Earthquake
+	[10] = true,  -- Blizzard
+	[2120] = true, -- Flamestrike
+	[5740] = true, -- Rain of Fire
+	[8190] = true, -- Magma Totem
+	[13813] = true, -- Explosive Trap
+	[16914] = true, -- Hurricane
+	[26573] = true, -- Consecration
+	[42223] = true, -- Rain of Fire
+	[43265] = true, -- Death and Decay
+	[48505] = true, -- Starfall
+	[61882] = true, -- Earthquake
 	[152277] = true, -- Ravager
 	[152280] = true, -- Defile
 	[190356] = true, -- Blizzard
@@ -2513,33 +2574,33 @@ local GROUND_AOE_DAMAGE_SPELLS = {
 -- Ground, self-centered, totem and dual-use healing spells whose IsSpellHelpful query may
 -- return false on some clients because they do not take a friendly unit target directly.
 local HEAL_CAPABLE_SPELLS = {
-	[136] = true,    -- Mend Pet
-	[596] = true,    -- Prayer of Healing
-	[633] = true,    -- Lay on Hands
-	[724] = true,    -- Lightwell
-	[740] = true,    -- Tranquility
-	[1064] = true,   -- Chain Heal
-	[5394] = true,   -- Healing Stream Totem
-	[15237] = true,  -- Holy Nova
-	[19236] = true,  -- Desperate Prayer
-	[22842] = true,  -- Frenzied Regeneration
-	[28880] = true,  -- Gift of the Naaru
-	[32546] = true,  -- Binding Heal
-	[34861] = true,  -- Circle of Healing / Holy Word: Sanctify
-	[48438] = true,  -- Wild Growth
-	[59542] = true,  -- Gift of the Naaru
-	[59543] = true,  -- Gift of the Naaru
-	[59544] = true,  -- Gift of the Naaru
-	[59545] = true,  -- Gift of the Naaru
-	[59547] = true,  -- Gift of the Naaru
-	[59548] = true,  -- Gift of the Naaru
-	[64843] = true,  -- Divine Hymn
-	[73920] = true,  -- Healing Rain
-	[85222] = true,  -- Light of Dawn
-	[85673] = true,  -- Word of Glory
-	[88685] = true,  -- Holy Word: Sanctify
-	[90361] = true,  -- Spirit Mend
-	[98008] = true,  -- Spirit Link Totem
+	[136] = true, -- Mend Pet
+	[596] = true, -- Prayer of Healing
+	[633] = true, -- Lay on Hands
+	[724] = true, -- Lightwell
+	[740] = true, -- Tranquility
+	[1064] = true, -- Chain Heal
+	[5394] = true, -- Healing Stream Totem
+	[15237] = true, -- Holy Nova
+	[19236] = true, -- Desperate Prayer
+	[22842] = true, -- Frenzied Regeneration
+	[28880] = true, -- Gift of the Naaru
+	[32546] = true, -- Binding Heal
+	[34861] = true, -- Circle of Healing / Holy Word: Sanctify
+	[48438] = true, -- Wild Growth
+	[59542] = true, -- Gift of the Naaru
+	[59543] = true, -- Gift of the Naaru
+	[59544] = true, -- Gift of the Naaru
+	[59545] = true, -- Gift of the Naaru
+	[59547] = true, -- Gift of the Naaru
+	[59548] = true, -- Gift of the Naaru
+	[64843] = true, -- Divine Hymn
+	[73920] = true, -- Healing Rain
+	[85222] = true, -- Light of Dawn
+	[85673] = true, -- Word of Glory
+	[88685] = true, -- Holy Word: Sanctify
+	[90361] = true, -- Spirit Mend
+	[98008] = true, -- Spirit Link Totem
 	[108280] = true, -- Healing Tide Totem
 	[109304] = true, -- Exhilaration
 	[110744] = true, -- Divine Star
@@ -2744,16 +2805,18 @@ local function strictSwingGap()
 	local speedFn = _G.UnitAttackSpeed
 	if type(speedFn) == "function" then
 		local ok, mainSpeed, offSpeed = pcall(speedFn, "player")
-		if ok and canaccessvalue(mainSpeed) and not isSecretValue(mainSpeed)
-			and type(mainSpeed) == "number" and mainSpeed > 0.2
-		then
-			local base = mainSpeed
-			if canaccessvalue(offSpeed) and not isSecretValue(offSpeed)
-				and type(offSpeed) == "number" and offSpeed > 0.2
+		if canaccessvalue(mainSpeed) then
+			if ok and not isSecretValue(mainSpeed)
+				and type(mainSpeed) == "number" and mainSpeed > 0.2
 			then
-				base = math.min(mainSpeed, offSpeed) * 0.5
+				local base = mainSpeed
+				if canaccessvalue(offSpeed) and not isSecretValue(offSpeed)
+					and type(offSpeed) == "number" and offSpeed > 0.2
+				then
+					base = math.min(mainSpeed, offSpeed) * 0.5
+				end
+				return math.max(STRICT_SWING_MIN_GAP, math.min(2.2, base * 0.9))
 			end
-			return math.max(STRICT_SWING_MIN_GAP, math.min(2.2, base * 0.9))
 		end
 	end
 	return math.max(STRICT_SWING_MIN_GAP, DEFAULT_SWING_SPEED * 0.9)
@@ -3324,7 +3387,8 @@ local function isYourRecentHeal(unit, plate, isPlayer, onTarget, mode)
 			elseif lastHealAoe then
 				matched = not isStrict
 			elseif lastHealCastMeta and (isStrict or metaHasPinnedTarget(lastHealCastMeta)) then
-				matched = unitMatchesMeta(unit, plate, isPlayerUnit, isPetUnit, unitName, isTargetUnit, lastHealCastMeta, isStrict)
+				matched = unitMatchesMeta(unit, plate, isPlayerUnit, isPetUnit, unitName, isTargetUnit, lastHealCastMeta,
+					isStrict)
 			else
 				-- No explicit cast-target pin (e.g. secret targetName). Strict fails closed
 				-- rather than spending a charge on an unidentified ally; balanced still
@@ -3448,7 +3512,7 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 	-- the victim is dotted, not that this particular hit is yours.
 	local hasDot = allowDots and hasPlayerAura(unit, "HARMFUL|PLAYER") or false
 	if hasDot and (action == "PERIODIC"
-		or (not isStrict and (not isPhysical or not isTargetUnit or not isAutoAttacking())))
+			or (not isStrict and (not isPhysical or not isTargetUnit or not isAutoAttacking())))
 	then
 		return true, false, nil
 	end
@@ -3630,10 +3694,12 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 			local speedFn = _G.UnitAttackSpeed
 			if type(speedFn) == "function" then
 				local ok, petSpeed = pcall(speedFn, "pet")
-				if ok and canaccessvalue(petSpeed) and not isSecretValue(petSpeed)
-					and type(petSpeed) == "number" and petSpeed > 0.2
-				then
-					petGap = math.max(STRICT_PET_SWING_GAP, math.min(2.2, petSpeed * 0.9))
+				if canaccessvalue(petSpeed) then
+					if ok and not isSecretValue(petSpeed)
+						and type(petSpeed) == "number" and petSpeed > 0.2
+					then
+						petGap = math.max(STRICT_PET_SWING_GAP, math.min(2.2, petSpeed * 0.9))
+					end
 				end
 			end
 			petReady = (now - lastPetFallbackAt) >= petGap
@@ -3681,6 +3747,7 @@ local DAMAGE_CATEGORY = {
 ---@param spellId any
 ---@param guid string?
 ---@param spellName string? plain only; resolves the icon when the cast carried no spell id
+---@return boolean?
 function NameplateSCT:DrawHeal(unit, amount, crit, spellId, guid, spellName)
 	local profile = self.db.profile
 	if not profile.showHealing then return countDrop("healing is off") end
@@ -3716,6 +3783,7 @@ end
 ---@param amount any
 ---@param crit boolean
 ---@param spellId any
+---@return boolean?
 function NameplateSCT:HealEvent(guid, spellName, amount, crit, spellId)
 	if not self.db.profile.showHealing then return countDrop("healing is off") end
 	local onPlayer = (not isSecretValue(guid)) and (guid == playerGUID)
@@ -3925,7 +3993,8 @@ function NameplateSCT:UNIT_COMBAT(event, unit, action, flagText, amount, schoolM
 
 	local colorSpellName = autoattack and "melee" or nil
 	local red, green, blue = self:GetTextColor(isPlayer, schoolMask, colorSpellName, crit)
-	self:DisplayText(nil, text, size, animation, matchedDamageSpellId or recentAttributedSpell(), crit, nil, unit, red, green, blue)
+	self:DisplayText(nil, text, size, animation, matchedDamageSpellId or recentAttributedSpell(), crit, nil, unit, red,
+		green, blue)
 end
 
 -------------
@@ -4193,6 +4262,7 @@ end
 -- damage, misses, overkill and icon-only all resolve their texture through here.
 ---@param spellId any
 ---@param spellName any
+---@return (number|string)?
 local function iconTexture(spellId, spellName)
 	if spellId then return GetSpellTexture(spellId) end
 	if spellName and not isSecretValue(spellName) then return GetSpellTexture(spellName) end

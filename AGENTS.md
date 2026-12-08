@@ -3,7 +3,7 @@
 Orientation for any agent or automation session working in this repository.
 
 NameplateSCT — a World of Warcraft addon that draws scrolling combat text on nameplates or a
-screen area. Version 1.73. Read `CHANGELOG.md` first: its newest entry is the current state.
+screen area. Version 1.74. Read `CHANGELOG.md` first: its newest entry is the current state.
 
 ## 1. Verification workflow (LSP-first)
 

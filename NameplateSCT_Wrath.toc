@@ -1,5 +1,5 @@
 ## Interface: 38002
-## Version: 1.73
+## Version: 1.74
 ## Title: NameplateSCT
 ## Author: AcidBomb
 ## SavedVariables: NameplateSCTDB

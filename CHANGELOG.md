@@ -1,5 +1,18 @@
 # NameplateSCT
 
+## [1.74] (2026-12-08)
+
+### Secret-access & analyzer hygiene
+
+- **Pre-guarded `UnitAttackSpeed` results (`NameplateSCT.lua`)** — `strictSwingGap` and pet swing-gap resolution in `isYourDamageOrMiss` now check `canaccessvalue(mainSpeed)` / `canaccessvalue(petSpeed)` around the `pcall(UnitAttackSpeed, ...)` block before reading numeric values, removing redundant inner `canaccessvalue` checks.
+- **Cleared `inject-field`, `undefined-field`, and `incomplete-signature-doc` hints (`NameplateSCT.lua`)** — declared `screenAnchors`, `migratedSettings`, `defaultsUpdated`, and `castFrame` on `NameplateSCT`, added `NameplateSCTFontString` and `NameplateSCTIcon` classes for pooled FontStrings and icon textures, narrowed `castFrame` in `RegisterCastAttribution`, and added `@return` annotations to `NameplateSCT:DrawHeal`, `NameplateSCT:HealEvent`, and `iconTexture`.
+- **Diagnostics configuration & formatting (`NameplateSCT.lua`, `.wowluarc.json`)** — removed `multi-return-projection` from `.wowluarc.json` (`diagnostics.enable` and `diagnostics.severity`) and normalized comment alignment and line wrapping in `NameplateSCT.lua`.
+
+### Version & verification
+
+- **All seven `NameplateSCT*.toc` files report 1.74.**
+- **Verification gates:** `wowlua_ls check .` passes with 0 errors and 0 warnings, `bash Tests/run.sh` passes 454 checks with 0 failures, and `luac5.1 -p` passes on all Lua files.
+
 ## [1.73] (2026-11-28)
 
 ### Attribution is gated on evidence the client fired for you
@@ -956,6 +969,7 @@ no Lua error to explain it.
 - Configured `.luacheckrc` and `.luarc.json` for linting and LuaLS validation.
 
 ## [1.54](https://github.com/Justw8/NameplateSCT/tree/1.54) (2026-07-15)
+
 [Full Changelog](https://github.com/Justw8/NameplateSCT/compare/1.53...1.54) [Previous Releases](https://github.com/Justw8/NameplateSCT/releases)
 
-- TBC: bump toc  
+- TBC: bump toc
