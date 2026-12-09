@@ -23,6 +23,7 @@ L["Bottom Right"] = true
 L["Bottom"] = true
 L["Center"] = true
 L["Classic"] = true
+L["ClassicNumbers"] = true
 L["Comma Seperate"] = true
 L["Crit Color"] = true
 L["Criticals"] = true

@@ -1,5 +1,26 @@
 # NameplateSCT
 
+## [1.75] (2026-12-08)
+
+### New animation style: ClassicNumbers (`classicnumbers`)
+
+- **Adapted from ClassicNumbers (`NameplateSCT.lua`, `Options/Settings.lua`, `Locales/enUS.lua`)** — selectable as **ClassicNumbers** across all animation dropdowns (`ability`, `autoattack`, `crit`, `heal`, `healCrit`, `miss`).
+- **Normal hits spread into alternating lanes and pop upward** — consecutive non-crit hits on the same anchor spread across `{ 0, 60, -60, 120, -120 }` lanes and rise with `LibEasing.OutQuad` easing.
+- **Crits fan around the nameplate** — consecutive crits on the same anchor fan outward (`0`, `+55`, `-55`, `+110`, `-110`, with a slight upward stagger) and stay anchored while `powSizing` pops their scale.
+- **Fade-in + fade-out alpha curve** — fades in with `LibEasing.OutQuint` over the first 30% of the animation duration, then fades out with `LibEasing.InExpo`.
+- **Clean pooling (`recycleFontString`)** — resets `classicLaneX`, `classicLaneY`, and `classicCrit` on recycle so pooled FontStrings never leak state between animations.
+
+### Reliability & performance
+
+- **Early dead/hidden anchor recycle (`AnimationOnUpdate`)** — skips alpha, sizing, and trajectory work when a number's anchor is hidden or its unit is dead, recycling immediately.
+- **Duration floor (`Animate`)** — clamps `animatingDuration` to at least `0.05` s so a zero/negative speed setting cannot divide by zero.
+- **Masque reskin gating (`AnimationOnUpdate`)** — skips `MSQGroup:ReSkin()` when `showIcon` is off or `MSQGroup` is nil.
+
+### Version & verification
+
+- **All seven `NameplateSCT*.toc` files report 1.75.**
+- **Verification gates:** `wowlua_ls check .` passes with 0 errors and 0 warnings, `bash Tests/run.sh` passes 466 checks with 0 failures (12 new checks for `classicnumbers`), and `luac5.1 -p` passes on all Lua files.
+
 ## [1.74] (2026-12-08)
 
 ### Secret-access & analyzer hygiene

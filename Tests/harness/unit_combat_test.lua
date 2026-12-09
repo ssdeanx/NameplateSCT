@@ -2842,7 +2842,7 @@ NS:ClearAttribution()
 --------------------------------------------------------------------------------
 
 local ANIMATION_STYLES_UNDER_TEST = {
-	"arc", "sway", "wave", "classic",
+	"arc", "sway", "wave", "classic", "classicnumbers",
 }
 
 local finalTick = NS.frame and NS.frame._scripts and NS.frame._scripts["OnUpdate"]
@@ -2882,6 +2882,39 @@ if finalTick and plateFrames["nameplate1"] then
 		and math.abs(swayedFontString._point[2]) > 0.5,
 		"sway actually moves the number sideways",
 		swayedFontString and swayedFontString._point and tostring(swayedFontString._point[2]))
+
+	-- ClassicNumbers: normal hits spread into alternating lanes and fade in; crits fan out.
+	;(function()
+		_G.__now = _G.__now + 2
+		local tickOk = pcall(finalTick, NS.frame)
+		ok(tickOk, "flush previous animations before classicnumbers check")
+		NS.db.profile.xOffset = 0
+		NS.db.profile.yOffset = 0
+		NS.db.profile.xOffsetPersonal = 0
+		NS.db.profile.yOffsetPersonal = 0
+		NS:DisplayText(nil, "111", 20, "classicnumbers", nil, false, "Riptide", "nameplate1", 1, 1, 1)
+		local cnHit1 = _G.__lastNumberFontString
+		NS:DisplayText(nil, "222", 20, "classicnumbers", nil, false, "Riptide", "nameplate1", 1, 1, 1)
+		local cnHit2 = _G.__lastNumberFontString
+		_G.__now = _G.__now + 0.05
+		local cnTicked, cnErr = pcall(finalTick, NS.frame)
+		ok(cnTicked, "classicnumbers normal hits tick without error", cnErr)
+		ok(cnHit1 and cnHit1.classicLaneX == 0, "classicnumbers first hit uses center lane")
+		ok(cnHit2 and cnHit2.classicLaneX == 60, "classicnumbers second hit spreads to lane +60")
+		ok(cnHit1 and (cnHit1._alpha or 1) < 1, "classicnumbers fades in during first 30% of duration")
+
+		NS:DisplayText(nil, "999", 20, "classicnumbers", nil, true, "Riptide", "nameplate1", 1, 1, 1)
+		local cnCrit1 = _G.__lastNumberFontString
+		NS:DisplayText(nil, "888", 20, "classicnumbers", nil, true, "Riptide", "nameplate1", 1, 1, 1)
+		local cnCrit2 = _G.__lastNumberFontString
+		_G.__now = _G.__now + 0.05
+		local cnCritTicked, cnCritErr = pcall(finalTick, NS.frame)
+		ok(cnCritTicked, "classicnumbers crits tick without error", cnCritErr)
+		ok(cnCrit1 and cnCrit1.classicCrit and cnCrit1.classicLaneX == 0,
+			"classicnumbers first crit fans at center")
+		ok(cnCrit2 and cnCrit2.classicCrit and cnCrit2.classicLaneX == 55,
+			"classicnumbers second crit fans to +55")
+	end)()
 end
 
 --------------------------------------------------------------------------------

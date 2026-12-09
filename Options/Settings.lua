@@ -317,7 +317,7 @@ end
 -- Option lists
 --------------------------------------------------------------------------------
 
-local ANIMATION_ORDER = { "verticalUp", "verticalDown", "fountain", "rainfall", "fireworks", "arc", "sway", "wave", "classic", "disabled" }
+local ANIMATION_ORDER = { "verticalUp", "verticalDown", "fountain", "rainfall", "fireworks", "arc", "sway", "wave", "classic", "classicnumbers", "disabled" }
 
 local ANIMATION_FALLBACK = {
 	verticalUp = "Vertical Up",
@@ -329,6 +329,7 @@ local ANIMATION_FALLBACK = {
 	sway = "Sway",
 	wave = "Wave",
 	classic = "Classic",
+	classicnumbers = "ClassicNumbers",
 	disabled = "Disabled",
 }
 

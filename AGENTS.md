@@ -3,7 +3,7 @@
 Orientation for any agent or automation session working in this repository.
 
 NameplateSCT — a World of Warcraft addon that draws scrolling combat text on nameplates or a
-screen area. Version 1.74. Read `CHANGELOG.md` first: its newest entry is the current state.
+screen area. Version 1.75. Read `CHANGELOG.md` first: its newest entry is the current state.
 
 ## 1. Verification workflow (LSP-first)
 
@@ -22,7 +22,7 @@ During implementation, use the language server as the fast inner loop:
 | Command | Proves | Expected |
 | :--- | :--- | :--- |
 | `wowlua_ls check .` | final whole-addon diagnostic pass | `No errors or warnings` (12 files, 47 library files skipped) |
-| `bash Tests/run.sh` | runtime behaviour | `454 checks, 0 failed` |
+| `bash Tests/run.sh` | runtime behaviour | `466 checks, 0 failed` |
 | `luac5.1 -p <file>` | syntax per changed file, or all Lua files for release | silent |
 
 Run all three once the code is stable and before claiming a change works. `luacheck` is

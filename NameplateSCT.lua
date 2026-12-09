@@ -3,6 +3,7 @@
 ---------------
 ---@class NameplateSCT_LibEasing
 ---@field InQuad fun(t: number, b: number, c: number, d: number): number
+---@field OutQuad fun(t: number, b: number, c: number, d: number): number
 ---@field OutQuint fun(t: number, b: number, c: number, d: number): number
 ---@field InQuint fun(t: number, b: number, c: number, d: number): number
 ---@field InExpo fun(t: number, b: number, c: number, d: number): number
@@ -53,6 +54,9 @@ local MSQ = LibStub("Masque", true)
 ---@field NSCTFontSize any
 ---@field strata string?
 ---@field screenMode boolean?
+---@field classicLaneX number?
+---@field classicLaneY number?
+---@field classicCrit boolean?
 ---@field targetCheckedAt number?
 ---@field targetValue boolean?
 ---@field deadCheckedAt number?
@@ -410,6 +414,7 @@ local animationValues = {
 	["sway"] = L["Sway"],
 	["wave"] = L["Wave"],
 	["classic"] = L["Classic"],
+	["classicnumbers"] = L["ClassicNumbers"],
 	["disabled"] = L["Disabled"]
 }
 
@@ -984,6 +989,9 @@ local function recycleFontString(fontString)
 	fontString.NSCTFontSize = nil
 	fontString.strata = nil
 	fontString.screenMode = nil
+	fontString.classicLaneX = nil
+	fontString.classicLaneY = nil
+	fontString.classicCrit = nil
 	fontString.targetCheckedAt = nil
 	fontString.targetValue = nil
 	fontString.deadCheckedAt = nil
@@ -1756,6 +1764,10 @@ local function AnimationOnUpdate()
 			if (not duration) or duration <= 0 or elapsed > duration then
 				-- the animation is over (a zero duration would divide by zero below)
 				recycleFontString(fontString)
+			elseif (fontStringDeadState(fontString, now) and fontString.unit ~= "player")
+				or not fontString.anchorFrame or not fontString.anchorFrame:IsShown()
+			then
+				recycleFontString(fontString)
 			else
 				if not fontString.unit then
 					fontString.unit = "player"
@@ -1792,7 +1804,16 @@ local function AnimationOnUpdate()
 					startAlpha = NameplateSCT.db.profile.offTargetFormatting.alpha
 				end
 
-				local alpha = LibEasing.InExpo(elapsed, startAlpha, -startAlpha, fontString.animatingDuration)
+				local alpha
+				if fontString.animation == "classicnumbers" then
+					if elapsed / duration < 0.3 then
+						alpha = LibEasing.OutQuint(elapsed, 0, startAlpha, duration * 0.3)
+					else
+						alpha = LibEasing.InExpo(elapsed, startAlpha, -startAlpha, duration)
+					end
+				else
+					alpha = LibEasing.InExpo(elapsed, startAlpha, -startAlpha, duration)
+				end
 				if alpha > 1 then alpha = 1 elseif alpha < 0 then alpha = 0 end -- avoid rare occurences of eg: 1.0003 from the Lib being used to set Alpha
 				fontString:SetAlpha(alpha)
 				if fontString.shadow then
@@ -1884,37 +1905,43 @@ local function AnimationOnUpdate()
 					-- ClassicFCT's classic preset: a straight linear rise over the animation.
 					-- The duration is the Animation speed setting, like every other style.
 					yOffset = fontString.distance * (elapsed / fontString.animatingDuration)
+				elseif (fontString.animation == "classicnumbers") then
+					-- ClassicNumbers preset: crits fan around the plate without drifting,
+					-- while normal hits pop upward with OutQuad easing in alternating lanes.
+					xOffset = fontString.classicLaneX or 0
+					if fontString.classicCrit then
+						yOffset = fontString.classicLaneY or 0
+					else
+						yOffset = (fontString.classicLaneY or 0) +
+							LibEasing.OutQuad(elapsed, 0, fontString.distance, duration)
+					end
 					-- elseif (fontString.animation == "shake") then
 					-- TODO
 				end
 
-				if ((not fontStringDeadState(fontString, now) or fontString.unit == "player") and fontString.anchorFrame and fontString.anchorFrame:IsShown()) then
-					if fontString.animation == "fireworks" then
-						-- -- Fireworks effect ignores global offset and random jitter, always relative to center
-						fontString:SetPoint("CENTER", fontString.anchorFrame, "CENTER", xOffset, yOffset)
-					elseif fontString.screenMode then
-						-- Screen mode: the anchor is already the configured area, so only the
-						-- jitter applies.
-						fontString:SetPoint("CENTER", fontString.anchorFrame, "CENTER",
-							xOffset + randomOffset.x[fontString],
-							yOffset + randomOffset.y[fontString])
-					else
-						if fontString.unit == "player" then -- player frame
-							fontString:SetPoint("CENTER", fontString.anchorFrame, "CENTER",
-								NameplateSCT.db.profile.xOffsetPersonal + xOffset + randomOffset.x[fontString],
-								NameplateSCT.db.profile.yOffsetPersonal + yOffset + randomOffset.y[fontString]) -- Only allows for adjusting vertical offset
-						else                                                            -- nameplate frames
-							fontString:SetPoint("CENTER", fontString.anchorFrame, "CENTER",
-								NameplateSCT.db.profile.xOffset + xOffset + randomOffset.x[fontString],
-								NameplateSCT.db.profile.yOffset + yOffset + randomOffset.y[fontString])
-						end
-					end
+				if fontString.animation == "fireworks" then
+					-- -- Fireworks effect ignores global offset and random jitter, always relative to center
+					fontString:SetPoint("CENTER", fontString.anchorFrame, "CENTER", xOffset, yOffset)
+				elseif fontString.screenMode then
+					-- Screen mode: the anchor is already the configured area, so only the
+					-- jitter applies.
+					fontString:SetPoint("CENTER", fontString.anchorFrame, "CENTER",
+						xOffset + randomOffset.x[fontString],
+						yOffset + randomOffset.y[fontString])
 				else
-					recycleFontString(fontString)
+					if fontString.unit == "player" then -- player frame
+						fontString:SetPoint("CENTER", fontString.anchorFrame, "CENTER",
+							NameplateSCT.db.profile.xOffsetPersonal + xOffset + randomOffset.x[fontString],
+							NameplateSCT.db.profile.yOffsetPersonal + yOffset + randomOffset.y[fontString]) -- Only allows for adjusting vertical offset
+					else                                                                 -- nameplate frames
+						fontString:SetPoint("CENTER", fontString.anchorFrame, "CENTER",
+							NameplateSCT.db.profile.xOffset + xOffset + randomOffset.x[fontString],
+							NameplateSCT.db.profile.yOffset + yOffset + randomOffset.y[fontString])
+					end
 				end
 			end
 		end
-		if MSQ and NameplateSCT.db.profile.enableMSQ then
+		if MSQ and NameplateSCT.db.profile.enableMSQ and NameplateSCT.db.profile.showIcon and NameplateSCT.frame.MSQGroup then
 			NameplateSCT.frame.MSQGroup:ReSkin()
 		end
 	else
@@ -1936,7 +1963,7 @@ function NameplateSCT:Animate(fontString, anchorFrame, duration, animation)
 
 	fontString.animation = animation
 	fontString.trajectoryDirection = (math.random() < 0.5) and -1 or 1
-	fontString.animatingDuration = duration
+	fontString.animatingDuration = math.max(duration or 1, 0.05)
 	fontString.animatingStartTime = GetTime()
 	fontString.anchorFrame = anchorFrame == "player" and UIParent or anchorFrame
 
@@ -1946,6 +1973,39 @@ function NameplateSCT:Animate(fontString, anchorFrame, duration, animation)
 		fontString.distance = ANIMATION_VERTICAL_DISTANCE
 	elseif (animation == "classic") then
 		fontString.distance = ANIMATION_CLASSIC_DISTANCE
+	elseif (animation == "classicnumbers") then
+		local isCrit = fontString.pow and true or false
+		fontString.classicCrit = isCrit
+		fontString.distance = ANIMATION_VERTICAL_DISTANCE
+		local activeCount = 0
+		for activeFs, _ in pairs(animating) do
+			if activeFs ~= fontString
+				and activeFs.animation == "classicnumbers"
+				and activeFs.anchorFrame == fontString.anchorFrame
+				and (activeFs.classicCrit == isCrit)
+			then
+				activeCount = activeCount + 1
+			end
+		end
+		local slot = activeCount + 1
+		if isCrit then
+			if slot == 1 then
+				fontString.classicLaneX = 0
+				fontString.classicLaneY = 10
+			else
+				local idx = slot - 1
+				local side = (idx % 2 == 1) and 1 or -1
+				local lane = math.floor((idx - 1) / 2) + 1
+				fontString.classicLaneX = side * lane * 55
+				fontString.classicLaneY = 10 + lane * 12
+			end
+		else
+			local lanes = { 0, 60, -60, 120, -120 }
+			local laneIndex = ((slot - 1) % 5) + 1
+			local row = math.floor((slot - 1) / 5)
+			fontString.classicLaneX = lanes[laneIndex]
+			fontString.classicLaneY = 8 + row * 18
+		end
 	elseif (animation == "arc") then
 		fontString.distance = ANIMATION_VERTICAL_DISTANCE
 		fontString.arcSweep = ANIMATION_ARC_SWEEP

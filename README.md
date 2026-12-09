@@ -2,14 +2,14 @@
 
 **Your damage numbers, on the nameplate they actually landed on.**
 
-[![Version](https://img.shields.io/badge/version-1.74-FF8D0A?style=for-the-badge)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.75-FF8D0A?style=for-the-badge)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-3DA639?style=for-the-badge)](LICENSE)
 [![Lua](https://img.shields.io/badge/Lua-5.1-2C2D72?style=for-the-badge)](https://www.lua.org/)
 [![Clients](https://img.shields.io/badge/WoW-Retail%20%7C%20Classic%20%7C%20Forever-4A90D9?style=for-the-badge)](#-compatibility)
-[![Checks](https://img.shields.io/badge/offline%20checks-454%20passing-3DA639?style=for-the-badge)](Tests/run.sh)
+[![Checks](https://img.shields.io/badge/offline%20checks-466%20passing-3DA639?style=for-the-badge)](Tests/run.sh)
 [![Discord](https://img.shields.io/badge/Discord-Join%20the%20server-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/xJBnDmv59)
 
-**Version 1.74** · MIT · Lua 5.1 · Retail / Classic / Forever · 454 offline checks
+**Version 1.75** · MIT · Lua 5.1 · Retail / Classic / Forever · 466 offline checks
 
 <img src="https://media.forgecdn.net/attachments/2211/911/image-png.png" width="100%" alt="NameplateSCT">
 
@@ -56,7 +56,16 @@ plate — and an optional screen area for when you play without nameplates.
 
 🧹 **No clutter** — one self-contained addon; libraries are vendored, no external dependencies.
 
-## 🆕 What's new in 1.74
+## 🆕 What's new in 1.75
+
+Adds the **ClassicNumbers** animation style and hardens the animation loop for reliability and frame-time efficiency.
+
+- **New animation style: ClassicNumbers (`classicnumbers`)** — adapted from ClassicNumbers: normal hits spread across alternating horizontal lanes and pop upward with `OutQuad` easing, crits fan around the nameplate without drifting while `powSizing` pops their scale, and numbers fade in (`OutQuint` over the first 30%) before fading out (`InExpo`).
+- **Animation loop reliability & optimization (`NameplateSCT.lua`)** — recycles dead or hidden-anchor numbers before running alpha/sizing/trajectory math, clamps `animatingDuration` to `>= 0.05` s, and skips `MSQGroup:ReSkin()` when icons are disabled.
+- **All seven client TOCs report 1.75.** The in-game About page and sidebar read that metadata directly.
+- **Verification is current:** `wowlua_ls check .` passes with no errors or warnings, `luac5.1 -p` passes on all Lua files, and `bash Tests/run.sh` passes 466 checks.
+
+## 📋 Earlier in 1.74
 
 Maintenance release focused on static-analysis hygiene, secret-access guards, and version alignment.
 
