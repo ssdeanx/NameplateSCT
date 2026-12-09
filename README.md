@@ -1,17 +1,12 @@
-# 🎯 NameplateSCT
+# 🎯 <span style="color:#ff8d0a"><strong><em><span style="text-decoration:underline">nSCT: Nameplate Scrolling Combat Text</span></em></strong></span>
 
-**Your damage numbers, on the nameplate they actually landed on.**
+<p style="text-align:center;">**Your damage numbers, on the nameplate they actually landed on.**</p>
 
-[![Version](https://img.shields.io/badge/version-1.75-FF8D0A?style=for-the-badge)](CHANGELOG.md)
-[![License](https://img.shields.io/badge/license-MIT-3DA639?style=for-the-badge)](LICENSE)
-[![Lua](https://img.shields.io/badge/Lua-5.1-2C2D72?style=for-the-badge)](https://www.lua.org/)
-[![Clients](https://img.shields.io/badge/WoW-Retail%20%7C%20Classic%20%7C%20Forever-4A90D9?style=for-the-badge)](#-compatibility)
-[![Checks](https://img.shields.io/badge/offline%20checks-466%20passing-3DA639?style=for-the-badge)](Tests/run.sh)
-[![Discord](https://img.shields.io/badge/Discord-Join%20the%20server-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/xJBnDmv59)
+<p style="text-align:center;">[![Version](https://img.shields.io/badge/version-1.75-FF8D0A?style=for-the-badge)](CHANGELOG.md) [![License](https://img.shields.io/badge/license-MIT-3DA639?style=for-the-badge)](LICENSE) [![Lua](https://img.shields.io/badge/Lua-5.1-2C2D72?style=for-the-badge)](https://www.lua.org/) [![Clients](<https://img.shields.io/badge/WoW-Retail | Classic | Forever-4A90D9?style=for-the-badge>)](#-compatibility) [![Checks](<https://img.shields.io/badge/offline checks-466 passing-3DA639?style=for-the-badge>)](Tests/run.sh) [![Discord](<https://img.shields.io/badge/Discord-Join the server-5865F2?style=for-the-badge&logo=discord&logoColor=white>)](https://discord.gg/xJBnDmv59)</p>
 
 **Version 1.75** · MIT · Lua 5.1 · Retail / Classic / Forever · 466 offline checks
 
-<img src="https://media.forgecdn.net/attachments/2211/911/image-png.png" width="100%" alt="NameplateSCT">
+![NameplateSCT](https://media.forgecdn.net/attachments/2211/911/image-png.png)
 
 ---
 
@@ -20,7 +15,7 @@ actually happened to, instead of one pile of numbers in the middle of the screen
 mob you are fighting, greyed-out numbers on the ones you are not, damage you take on your own
 plate — and an optional screen area for when you play without nameplates.
 
-**__Anchored to the unit. Not to the middle of your screen.__**
+****Anchored to the unit. Not to the middle of your screen.****
 
 ---
 
