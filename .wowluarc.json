@@ -7,7 +7,10 @@
         "forever"
     ],
     "library": [
-        "Libs/"
+        "Libs/",
+        "Libs/LibAnimate/",
+        "Libs/LibEasing/",
+        "Libs/LibSharedMedia-3.0/"
     ],
     "ignore": [
         ".git/",
@@ -27,7 +30,8 @@
             "SCHOOL_MASK_NATURE",
             "SCHOOL_MASK_FROST",
             "SCHOOL_MASK_SHADOW",
-            "SCHOOL_MASK_ARCANE"
+            "SCHOOL_MASK_ARCANE",
+            "*"
         ],
         "allowBindingGlobals": true,
         "allowSlashCommands": true
