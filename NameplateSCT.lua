@@ -57,6 +57,10 @@ local MSQ = LibStub("Masque", true)
 ---@field classicLaneX number?
 ---@field classicLaneY number?
 ---@field classicCrit boolean?
+---@field usesLibAnimate boolean?
+---@field classicBaseX number?
+---@field classicBaseY number?
+---@field classicSpawnOrder number?
 ---@field targetCheckedAt number?
 ---@field targetValue boolean?
 ---@field deadCheckedAt number?
@@ -71,6 +75,8 @@ local MSQ = LibStub("Masque", true)
 ---@field migratedSettings boolean?
 ---@field defaultsUpdated boolean?
 ---@field castFrame Frame?
+---@field libAnimate LibAnimate?
+---@field classicSpawnSeq number?
 local NameplateSCT = AceAddon:NewAddon("NameplateSCT", "AceConsole-3.0", "AceEvent-3.0")
 -- AceAddon keeps the addon table in its own registry; it does NOT publish it under the
 -- addon's name. Options/Widgets.lua and Options/Settings.lua look the object up as
@@ -80,6 +86,7 @@ _G.NameplateSCT = NameplateSCT
 local addonFrame = CreateFrame("Frame", nil, UIParent)
 ---@cast addonFrame NameplateSCTFrame
 NameplateSCT.frame = addonFrame
+NameplateSCT.libAnimate = LibStub("LibAnimate", true) --[[@as LibAnimate?]]
 
 -------------------
 -- COMPATIBILITY --
@@ -640,6 +647,170 @@ local ANIMATION_VERTICAL_DISTANCE = 75
 -- ClassicFCT's classic preset scrolls straight up: same distance knob style as the vertical
 -- styles, but linear and over the Animation speed setting.
 local ANIMATION_CLASSIC_DISTANCE = 32
+
+function NameplateSCT:RegisterLibAnimateStyles()
+	local libAnimate = self.libAnimate
+	if not libAnimate then return end
+
+	local specs = {
+		nsctClassicNumbersNormal = {
+			type = "entrance",
+			defaultDuration = 1.0,
+			defaultDistance = ANIMATION_VERTICAL_DISTANCE,
+			keyframes = {
+				{ progress = 0.0, translateY = 0.0, scale = 0.85, alpha = 0.0, easing = "easeOutQuad" },
+				{ progress = 0.2, translateY = 0.38, scale = 1.0, alpha = 1.0, easing = "easeOutQuad" },
+				{ progress = 0.72, translateY = 0.88, scale = 1.0, alpha = 1.0, easing = "easeInQuad" },
+				{ progress = 1.0, translateY = 1.0, scale = 0.95, alpha = 0.0 },
+			},
+		},
+		nsctClassicNumbersCrit = {
+			type = "entrance",
+			defaultDuration = 1.0,
+			defaultDistance = ANIMATION_VERTICAL_DISTANCE,
+			keyframes = {
+				{ progress = 0.0, translateY = 0.0, scale = 0.6, alpha = 0.0, easing = "easeOutBack" },
+				{ progress = 0.18, translateY = 0.12, scale = 1.25, alpha = 1.0, easing = "easeOutQuad" },
+				{ progress = 0.35, translateY = 0.18, scale = 1.0, alpha = 1.0, easing = "linear" },
+				{ progress = 0.72, translateY = 0.25, scale = 1.0, alpha = 1.0, easing = "easeInQuad" },
+				{ progress = 1.0, translateY = 0.32, scale = 0.9, alpha = 0.0 },
+			},
+		},
+		nsctClassicRise = {
+			type = "entrance",
+			defaultDuration = 1.0,
+			defaultDistance = ANIMATION_CLASSIC_DISTANCE,
+			keyframes = {
+				{ progress = 0.0, translateY = 0.0, alpha = 0.0, easing = "easeOutQuad" },
+				{ progress = 0.15, translateY = 0.15, alpha = 1.0, easing = "linear" },
+				{ progress = 0.75, translateY = 0.75, alpha = 1.0, easing = "easeInQuad" },
+				{ progress = 1.0, translateY = 1.0, alpha = 0.0 },
+			},
+		},
+		nsctVerticalUp = {
+			type = "entrance",
+			defaultDuration = 1.0,
+			defaultDistance = ANIMATION_VERTICAL_DISTANCE,
+			keyframes = {
+				{ progress = 0.0, translateY = 0.0, alpha = 0.0, easing = "easeOutCubic" },
+				{ progress = 0.12, translateY = 0.25, alpha = 1.0, easing = "easeOutCubic" },
+				{ progress = 0.72, translateY = 0.9, alpha = 1.0, easing = "easeInQuad" },
+				{ progress = 1.0, translateY = 1.0, alpha = 0.0 },
+			},
+		},
+		nsctVerticalUpCrit = {
+			type = "entrance",
+			defaultDuration = 1.0,
+			defaultDistance = ANIMATION_VERTICAL_DISTANCE,
+			keyframes = {
+				{ progress = 0.0, translateY = 0.0, scale = 0.65, alpha = 0.0, easing = "easeOutBack" },
+				{ progress = 0.16, translateY = 0.28, scale = 1.25, alpha = 1.0, easing = "easeOutCubic" },
+				{ progress = 0.34, translateY = 0.52, scale = 1.0, alpha = 1.0, easing = "easeOutCubic" },
+				{ progress = 0.72, translateY = 0.9, scale = 1.0, alpha = 1.0, easing = "easeInQuad" },
+				{ progress = 1.0, translateY = 1.0, scale = 0.92, alpha = 0.0 },
+			},
+		},
+		nsctVerticalDown = {
+			type = "entrance",
+			defaultDuration = 1.0,
+			defaultDistance = ANIMATION_VERTICAL_DISTANCE,
+			keyframes = {
+				{ progress = 0.0, translateY = 0.0, alpha = 0.0, easing = "easeOutCubic" },
+				{ progress = 0.12, translateY = -0.25, alpha = 1.0, easing = "easeOutCubic" },
+				{ progress = 0.72, translateY = -0.9, alpha = 1.0, easing = "easeInQuad" },
+				{ progress = 1.0, translateY = -1.0, alpha = 0.0 },
+			},
+		},
+		nsctVerticalDownCrit = {
+			type = "entrance",
+			defaultDuration = 1.0,
+			defaultDistance = ANIMATION_VERTICAL_DISTANCE,
+			keyframes = {
+				{ progress = 0.0, translateY = 0.0, scale = 0.65, alpha = 0.0, easing = "easeOutBack" },
+				{ progress = 0.16, translateY = -0.28, scale = 1.25, alpha = 1.0, easing = "easeOutCubic" },
+				{ progress = 0.34, translateY = -0.52, scale = 1.0, alpha = 1.0, easing = "easeOutCubic" },
+				{ progress = 0.72, translateY = -0.9, scale = 1.0, alpha = 1.0, easing = "easeInQuad" },
+				{ progress = 1.0, translateY = -1.0, scale = 0.92, alpha = 0.0 },
+			},
+		},
+		nsctRainfall = {
+			type = "entrance",
+			defaultDuration = 1.0,
+			defaultDistance = ANIMATION_VERTICAL_DISTANCE,
+			keyframes = {
+				{ progress = 0.0, translateY = 0.0, alpha = 0.0, easing = "easeOutQuad" },
+				{ progress = 0.15, translateY = -0.18, alpha = 1.0, easing = "easeInQuad" },
+				{ progress = 0.75, translateY = -0.82, alpha = 1.0, easing = "easeInQuad" },
+				{ progress = 1.0, translateY = -1.0, alpha = 0.0 },
+			},
+		},
+		nsctRainfallCrit = {
+			type = "entrance",
+			defaultDuration = 1.0,
+			defaultDistance = ANIMATION_VERTICAL_DISTANCE,
+			keyframes = {
+				{ progress = 0.0, translateY = 0.0, scale = 0.65, alpha = 0.0, easing = "easeOutBack" },
+				{ progress = 0.16, translateY = -0.2, scale = 1.25, alpha = 1.0, easing = "easeInQuad" },
+				{ progress = 0.35, translateY = -0.4, scale = 1.0, alpha = 1.0, easing = "easeInQuad" },
+				{ progress = 0.75, translateY = -0.82, scale = 1.0, alpha = 1.0, easing = "easeInQuad" },
+				{ progress = 1.0, translateY = -1.0, scale = 0.92, alpha = 0.0 },
+			},
+		},
+		nsctUiWindowIn = {
+			type = "entrance",
+			defaultDuration = 0.18,
+			defaultDistance = 12,
+			keyframes = {
+				{ progress = 0.0, translateY = -1.0, scale = 0.97, alpha = 0.0, easing = "easeOutCubic" },
+				{ progress = 1.0, translateY = 0.0, scale = 1.0, alpha = 1.0 },
+			},
+		},
+		nsctUiPageIn = {
+			type = "entrance",
+			defaultDuration = 0.16,
+			defaultDistance = 8,
+			keyframes = {
+				{ progress = 0.0, translateY = -1.0, alpha = 0.0, easing = "easeOutCubic" },
+				{ progress = 1.0, translateY = 0.0, alpha = 1.0 },
+			},
+		},
+		nsctUiCardIn = {
+			type = "entrance",
+			defaultDuration = 0.18,
+			defaultDistance = 8,
+			keyframes = {
+				{ progress = 0.0, translateY = -1.0, alpha = 0.0, easing = "easeOutCubic" },
+				{ progress = 1.0, translateY = 0.0, alpha = 1.0 },
+			},
+		},
+		nsctUiStatusSlide = {
+			type = "entrance",
+			defaultDuration = 0.18,
+			defaultDistance = 6,
+			keyframes = {
+				{ progress = 0.0, translateX = -1.0, alpha = 0.35, easing = "easeOutCubic" },
+				{ progress = 1.0, translateX = 0.0, alpha = 1.0 },
+			},
+		},
+		nsctUiMenuIn = {
+			type = "entrance",
+			defaultDuration = 0.12,
+			defaultDistance = 6,
+			keyframes = {
+				{ progress = 0.0, translateY = 1.0, alpha = 0.0, easing = "easeOutCubic" },
+				{ progress = 1.0, translateY = 0.0, alpha = 1.0 },
+			},
+		},
+	}
+
+	for name, def in pairs(specs) do
+		if not libAnimate:GetAnimationInfo(name) then
+			libAnimate:RegisterAnimation(name, def)
+		end
+	end
+end
+
+NameplateSCT:RegisterLibAnimateStyles()
 -- Lateral travel for the styles that rise like the vertical style and also move sideways.
 local ANIMATION_ARC_SWEEP = 30
 local ANIMATION_SWAY_WIDTH = 18
@@ -911,10 +1082,18 @@ local function getFontString()
 	else
 		frameCounter = frameCounter + 1
 		fontStringFrame = CreateFrame("Frame", nil, UIParent)
+		fontStringFrame:SetSize(1, 1)
 		fontStringFrame:SetFrameStrata(NameplateSCT:GetStrata(NameplateSCT.db.profile.strata.target))
 		fontStringFrame:SetFrameLevel(frameCounter)
 		fontString = fontStringFrame:CreateFontString() --[[@as NameplateSCTFontString]]
 		fontString:SetParent(fontStringFrame)
+	end
+
+	local parentFrame = fontString:GetParent()
+	if parentFrame then
+		parentFrame:SetScale(1)
+		parentFrame:SetAlpha(1)
+		parentFrame:Show()
 	end
 
 	fontString:SetFont(getFontPath(NameplateSCT.db.profile.font), 15, NameplateSCT.db.profile.fontFlag)
@@ -962,6 +1141,16 @@ end
 
 ---@param fontString NameplateSCTFontString
 local function recycleFontString(fontString)
+	if fontString.usesLibAnimate and NameplateSCT.libAnimate then
+		local parent = fontString:GetParent()
+		if parent then
+			NameplateSCT.libAnimate:Stop(parent)
+			parent:SetScale(1)
+			parent:SetAlpha(1)
+			parent:ClearAllPoints()
+		end
+	end
+
 	fontString:SetAlpha(0)
 	fontString:Hide()
 
@@ -992,6 +1181,10 @@ local function recycleFontString(fontString)
 	fontString.classicLaneX = nil
 	fontString.classicLaneY = nil
 	fontString.classicCrit = nil
+	fontString.usesLibAnimate = nil
+	fontString.classicBaseX = nil
+	fontString.classicBaseY = nil
+	fontString.classicSpawnOrder = nil
 	fontString.targetCheckedAt = nil
 	fontString.targetValue = nil
 	fontString.deadCheckedAt = nil
@@ -1805,28 +1998,39 @@ local function AnimationOnUpdate()
 				end
 
 				local alpha
-				if fontString.animation == "classicnumbers" then
-					if elapsed / duration < 0.3 then
-						alpha = LibEasing.OutQuint(elapsed, 0, startAlpha, duration * 0.3)
+				if fontString.usesLibAnimate then
+					fontString:SetAlpha(startAlpha)
+					if fontString.shadow then
+						if NameplateSCT.db.profile.textShadow then
+							fontString.shadow:SetAlpha(startAlpha * (NameplateSCT.db.profile.shadow.alpha or 1))
+						else
+							fontString.shadow:SetAlpha(0)
+						end
+					end
+				else
+					if fontString.animation == "classicnumbers" then
+						if elapsed / duration < 0.3 then
+							alpha = LibEasing.OutQuint(elapsed, 0, startAlpha, duration * 0.3)
+						else
+							alpha = LibEasing.InExpo(elapsed, startAlpha, -startAlpha, duration)
+						end
 					else
 						alpha = LibEasing.InExpo(elapsed, startAlpha, -startAlpha, duration)
 					end
-				else
-					alpha = LibEasing.InExpo(elapsed, startAlpha, -startAlpha, duration)
-				end
-				if alpha > 1 then alpha = 1 elseif alpha < 0 then alpha = 0 end -- avoid rare occurences of eg: 1.0003 from the Lib being used to set Alpha
-				fontString:SetAlpha(alpha)
-				if fontString.shadow then
-					-- The shadow fades with the text, never on its own.
-					if NameplateSCT.db.profile.textShadow then
-						fontString.shadow:SetAlpha(alpha * (NameplateSCT.db.profile.shadow.alpha or 1))
-					else
-						fontString.shadow:SetAlpha(0)
+					if alpha > 1 then alpha = 1 elseif alpha < 0 then alpha = 0 end -- avoid rare occurences of eg: 1.0003 from the Lib being used to set Alpha
+					fontString:SetAlpha(alpha)
+					if fontString.shadow then
+						-- The shadow fades with the text, never on its own.
+						if NameplateSCT.db.profile.textShadow then
+							fontString.shadow:SetAlpha(alpha * (NameplateSCT.db.profile.shadow.alpha or 1))
+						else
+							fontString.shadow:SetAlpha(0)
+						end
 					end
 				end
 
 				-- sizing
-				if (fontString.pow) then
+				if (not fontString.usesLibAnimate and fontString.pow) then
 					local iconScale = NameplateSCT.db.profile.iconScale
 					local height = fontString.startHeight
 					if (elapsed < fontString.animatingDuration / 6) then
@@ -1858,85 +2062,88 @@ local function AnimationOnUpdate()
 				end
 
 				-- position
-				local xOffset, yOffset = 0, 0
-				if (fontString.animation == "verticalUp") then
-					xOffset, yOffset = verticalPath(elapsed, fontString.animatingDuration, fontString.distance)
-				elseif (fontString.animation == "verticalDown") then
-					xOffset, yOffset = verticalPath(elapsed, fontString.animatingDuration, -fontString.distance)
-				elseif (fontString.animation == "fountain") then
-					xOffset, yOffset = arcPath(elapsed, fontString.animatingDuration, fontString.arcXDist, 0,
-						fontString.arcTop, fontString.arcBottom)
-				elseif (fontString.animation == "rainfall") then
-					_, yOffset = verticalPath(elapsed, fontString.animatingDuration, -fontString.distance)
-					xOffset = fontString.rainfallX
-					yOffset = yOffset + fontString.rainfallStartY
-				elseif (fontString.animation == "fireworks") then
-					-- Fireworks effect: radiates outward from the configured starting radius circle
-					local angle = fontString.fireworksAngle or (math.random() * 2 * math.pi)
-					local progress = elapsed / fontString.animatingDuration
-					-- Use custom linear() easing function
-					local easedProgress = GetLinearEasing(progress)
-					local distance = (fontString.fireworksDistance or 100) * easedProgress
+				if not fontString.usesLibAnimate then
+					local xOffset, yOffset = 0, 0
+					if (fontString.animation == "verticalUp") then
+						xOffset, yOffset = verticalPath(elapsed, fontString.animatingDuration, fontString.distance)
+					elseif (fontString.animation == "verticalDown") then
+						xOffset, yOffset = verticalPath(elapsed, fontString.animatingDuration, -fontString.distance)
+					elseif (fontString.animation == "fountain") then
+						xOffset, yOffset = arcPath(elapsed, fontString.animatingDuration, fontString.arcXDist, 0,
+							fontString.arcTop, fontString.arcBottom)
+					elseif (fontString.animation == "rainfall") then
+						_, yOffset = verticalPath(elapsed, fontString.animatingDuration, -fontString.distance)
+						xOffset = fontString.rainfallX
+						yOffset = yOffset + fontString.rainfallStartY
+					elseif (fontString.animation == "fireworks") then
+						-- Fireworks effect: radiates outward from the configured starting radius circle
+						local angle = fontString.fireworksAngle or (math.random() * 2 * math.pi)
+						local progress = elapsed / fontString.animatingDuration
+						-- Use custom linear() easing function
+						local easedProgress = GetLinearEasing(progress)
+						local distance = (fontString.fireworksDistance or 100) * easedProgress
 
-					-- Get the configured starting radius
-					local startRadius = NameplateSCT.db.profile.animations.fireworksRadius
-					xOffset = (startRadius + distance) * math.cos(angle)
-					yOffset = (startRadius + distance) * math.sin(angle)
-				elseif (fontString.animation == "arc") then
-					-- Rises like the vertical style while sweeping out to one side.
-					local direction = fontString.trajectoryDirection or 1
-					_, yOffset = verticalPath(elapsed, fontString.animatingDuration, fontString.distance)
-					xOffset = direction *
-						LibEasing.OutQuint(elapsed, 0, fontString.arcSweep, fontString.animatingDuration)
-				elseif (fontString.animation == "sway") then
-					-- Rises while drifting out to one side and back.
-					local direction = fontString.trajectoryDirection or 1
-					local progress = elapsed / fontString.animatingDuration
-					_, yOffset = verticalPath(elapsed, fontString.animatingDuration, fontString.distance)
-					xOffset = direction * math.sin(progress * math.pi) * fontString.swayWidth
-				elseif (fontString.animation == "wave") then
-					-- Rises while oscillating through a couple of lateral passes.
-					local direction = fontString.trajectoryDirection or 1
-					local progress = elapsed / fontString.animatingDuration
-					_, yOffset = verticalPath(elapsed, fontString.animatingDuration, fontString.distance)
-					xOffset = direction * math.sin(progress * math.pi * 2.5) * fontString.waveWidth *
-						(1 - progress * ANIMATION_WAVE_DECAY)
-				elseif (fontString.animation == "classic") then
-					-- ClassicFCT's classic preset: a straight linear rise over the animation.
-					-- The duration is the Animation speed setting, like every other style.
-					yOffset = fontString.distance * (elapsed / fontString.animatingDuration)
-				elseif (fontString.animation == "classicnumbers") then
-					-- ClassicNumbers preset: crits fan around the plate without drifting,
-					-- while normal hits pop upward with OutQuad easing in alternating lanes.
-					xOffset = fontString.classicLaneX or 0
-					if fontString.classicCrit then
-						yOffset = fontString.classicLaneY or 0
-					else
+						-- Get the configured starting radius
+						local startRadius = NameplateSCT.db.profile.animations.fireworksRadius
+						xOffset = (startRadius + distance) * math.cos(angle)
+						yOffset = (startRadius + distance) * math.sin(angle)
+					elseif (fontString.animation == "arc") then
+						-- Rises like the vertical style while sweeping out to one side.
+						local direction = fontString.trajectoryDirection or 1
+						_, yOffset = verticalPath(elapsed, fontString.animatingDuration, fontString.distance)
+						xOffset = direction *
+							LibEasing.OutQuint(elapsed, 0, fontString.arcSweep, fontString.animatingDuration)
+					elseif (fontString.animation == "sway") then
+						-- Rises while drifting out to one side and back.
+						local direction = fontString.trajectoryDirection or 1
+						local progress = elapsed / fontString.animatingDuration
+						_, yOffset = verticalPath(elapsed, fontString.animatingDuration, fontString.distance)
+						xOffset = direction * math.sin(progress * math.pi) * fontString.swayWidth
+					elseif (fontString.animation == "wave") then
+						-- Rises while oscillating through a couple of lateral passes.
+						local direction = fontString.trajectoryDirection or 1
+						local progress = elapsed / fontString.animatingDuration
+						_, yOffset = verticalPath(elapsed, fontString.animatingDuration, fontString.distance)
+						xOffset = direction * math.sin(progress * math.pi * 2.5) * fontString.waveWidth *
+							(1 - progress * ANIMATION_WAVE_DECAY)
+					elseif (fontString.animation == "classic") then
+						-- ClassicFCT's classic preset: a straight linear rise over the animation.
+						-- The duration is the Animation speed setting, like every other style.
+						xOffset = fontString.classicLaneX or 0
 						yOffset = (fontString.classicLaneY or 0) +
-							LibEasing.OutQuad(elapsed, 0, fontString.distance, duration)
+							fontString.distance * (elapsed / fontString.animatingDuration)
+					elseif (fontString.animation == "classicnumbers") then
+						-- ClassicNumbers preset: unified non-overlapping group per anchor.
+						xOffset = fontString.classicLaneX or 0
+						if fontString.classicCrit then
+							yOffset = fontString.classicLaneY or 0
+						else
+							yOffset = (fontString.classicLaneY or 0) +
+								LibEasing.OutQuad(elapsed, 0, fontString.distance, duration)
+						end
+						-- elseif (fontString.animation == "shake") then
+						-- TODO
 					end
-					-- elseif (fontString.animation == "shake") then
-					-- TODO
-				end
 
-				if fontString.animation == "fireworks" then
-					-- -- Fireworks effect ignores global offset and random jitter, always relative to center
-					fontString:SetPoint("CENTER", fontString.anchorFrame, "CENTER", xOffset, yOffset)
-				elseif fontString.screenMode then
-					-- Screen mode: the anchor is already the configured area, so only the
-					-- jitter applies.
-					fontString:SetPoint("CENTER", fontString.anchorFrame, "CENTER",
-						xOffset + randomOffset.x[fontString],
-						yOffset + randomOffset.y[fontString])
-				else
-					if fontString.unit == "player" then -- player frame
+					if fontString.animation == "fireworks" then
+						-- -- Fireworks effect ignores global offset and random jitter, always relative to center
+						fontString:SetPoint("CENTER", fontString.anchorFrame, "CENTER", xOffset, yOffset)
+					elseif fontString.screenMode then
+						-- Screen mode: the anchor is already the configured area, so only the
+						-- jitter applies.
 						fontString:SetPoint("CENTER", fontString.anchorFrame, "CENTER",
-							NameplateSCT.db.profile.xOffsetPersonal + xOffset + randomOffset.x[fontString],
-							NameplateSCT.db.profile.yOffsetPersonal + yOffset + randomOffset.y[fontString]) -- Only allows for adjusting vertical offset
-					else                                                                 -- nameplate frames
-						fontString:SetPoint("CENTER", fontString.anchorFrame, "CENTER",
-							NameplateSCT.db.profile.xOffset + xOffset + randomOffset.x[fontString],
-							NameplateSCT.db.profile.yOffset + yOffset + randomOffset.y[fontString])
+							xOffset + randomOffset.x[fontString],
+							yOffset + randomOffset.y[fontString])
+					else
+						if fontString.unit == "player" then -- player frame
+							fontString:SetPoint("CENTER", fontString.anchorFrame, "CENTER",
+								NameplateSCT.db.profile.xOffsetPersonal + xOffset + randomOffset.x[fontString],
+								NameplateSCT.db.profile.yOffsetPersonal + yOffset + randomOffset.y[fontString]) -- Only allows for adjusting vertical offset
+						else                                                                 -- nameplate frames
+							fontString:SetPoint("CENTER", fontString.anchorFrame, "CENTER",
+								NameplateSCT.db.profile.xOffset + xOffset + randomOffset.x[fontString],
+								NameplateSCT.db.profile.yOffset + yOffset + randomOffset.y[fontString])
+						end
 					end
 				end
 			end
@@ -1951,6 +2158,129 @@ local function AnimationOnUpdate()
 end
 
 local arcDirection = 1
+
+---@param anchorFrame any
+---@param style string
+---@param newFontString NameplateSCTFontString?
+function NameplateSCT:LayoutClassicGroup(anchorFrame, style, newFontString)
+	if not anchorFrame then return end
+
+	---@type NameplateSCTFontString[]
+	local group = {}
+	for activeFs, _ in pairs(animating) do
+		if activeFs.anchorFrame == anchorFrame and activeFs.animation == style then
+			group[#group + 1] = activeFs
+		end
+	end
+	if #group == 0 then return end
+
+	table.sort(group, function(a, b)
+		return (a.classicSpawnOrder or 0) > (b.classicSpawnOrder or 0)
+	end)
+
+	local function plainSize(fs)
+		local fontSize = tonumber(fs.NSCTFontSize) or 20
+		local startHeight = tonumber(fs.startHeight) or 20
+		return math.max(fontSize, startHeight)
+	end
+
+	if style == "classicnumbers" then
+		local MAX_COLS = 3
+		local rowY = 0
+		for rowStart = 1, #group, MAX_COLS do
+			local rowEnd = math.min(rowStart + MAX_COLS - 1, #group)
+			local count = rowEnd - rowStart + 1
+			local maxSize = 20
+			for i = rowStart, rowEnd do
+				local sz = plainSize(group[i])
+				if sz > maxSize then maxSize = sz end
+			end
+			local colStep = math.max(68, maxSize * 3.2)
+			local rowStep = math.max(28, maxSize * 1.35 + 8)
+
+			for j = 1, count do
+				local item = group[rowStart + count - j]
+				local targetX = (j - (count + 1) * 0.5) * colStep
+				local targetY = rowY
+				if item ~= newFontString and (item.classicLaneX ~= targetX or item.classicLaneY ~= targetY) then
+					item.classicLaneX = targetX
+					item.classicLaneY = targetY
+					if item.usesLibAnimate and self.libAnimate then
+						local parent = item:GetParent()
+						if parent and self.libAnimate:IsAnimating(parent) then
+							self.libAnimate:SlideAnchor(parent,
+								(item.classicBaseX or 0) + targetX,
+								(item.classicBaseY or 0) + targetY, 0.14)
+						end
+					end
+				elseif item == newFontString then
+					item.classicLaneX = targetX
+					item.classicLaneY = targetY
+				end
+			end
+			rowY = rowY + rowStep
+		end
+	elseif style == "classic" then
+		local now = GetTime()
+		group[1].classicLaneX = 0
+		group[1].classicLaneY = 0
+
+		local function visualY(item)
+			local elapsed = math.max(0, now - (item.animatingStartTime or now))
+			local dur = math.max(item.animatingDuration or 1, 0.05)
+			local rise = math.min(elapsed / dur, 1) * (item.distance or ANIMATION_CLASSIC_DISTANCE)
+			return (item.classicLaneY or 0) + rise
+		end
+
+		for i = 2, #group do
+			local curr = group[i]
+			local newer = group[i - 1]
+			curr.classicLaneX = 0
+			local minGap = math.max(24, math.max(plainSize(newer), plainSize(curr)) * 1.25 + 6)
+			local newerY = visualY(newer)
+			local currY = visualY(curr)
+			if currY < newerY + minGap then
+				local newLaneY = (curr.classicLaneY or 0) + ((newerY + minGap) - currY)
+				curr.classicLaneY = newLaneY
+				if curr ~= newFontString and curr.usesLibAnimate and self.libAnimate then
+					local parent = curr:GetParent()
+					if parent and self.libAnimate:IsAnimating(parent) then
+						self.libAnimate:SlideAnchor(parent,
+							curr.classicBaseX or 0,
+							(curr.classicBaseY or 0) + newLaneY, 0.12)
+					end
+				end
+			end
+		end
+	end
+end
+
+---@param fontString NameplateSCTFontString
+---@param animName string
+---@param offsetX number
+---@param offsetY number
+---@return boolean
+function NameplateSCT:StartLibAnimate(fontString, animName, offsetX, offsetY)
+	if not self.libAnimate then return false end
+	local parent = fontString:GetParent()
+	if not parent then return false end
+
+	fontString:ClearAllPoints()
+	fontString:SetPoint("CENTER", parent, "CENTER", 0, 0)
+	parent:ClearAllPoints()
+	parent:SetPoint("CENTER", fontString.anchorFrame, "CENTER", offsetX, offsetY)
+	parent:SetScale(1)
+	parent:SetAlpha(1)
+	parent:Show()
+
+	self.libAnimate:Animate(parent, animName, {
+		duration = fontString.animatingDuration,
+		distance = fontString.distance,
+	})
+	fontString.usesLibAnimate = true
+	return true
+end
+
 ---@param fontString NameplateSCTFontString
 ---@param anchorFrame Frame|string?
 ---@param duration number
@@ -1967,44 +2297,69 @@ function NameplateSCT:Animate(fontString, anchorFrame, duration, animation)
 	fontString.animatingStartTime = GetTime()
 	fontString.anchorFrame = anchorFrame == "player" and UIParent or anchorFrame
 
+	local baseX, baseY
+	if fontString.screenMode then
+		baseX, baseY = 0, 0
+	elseif fontString.unit == "player" then
+		baseX, baseY = self.db.profile.xOffsetPersonal, self.db.profile.yOffsetPersonal
+	else
+		baseX, baseY = self.db.profile.xOffset, self.db.profile.yOffset
+	end
+
+	local jitterX, jitterY = 0, 0
+	if animation ~= "classic" and animation ~= "classicnumbers" then
+		jitterX = NameplateSCT.db.profile.xVariance > 0 and
+			math.random(-NameplateSCT.db.profile.xVariance, NameplateSCT.db.profile.xVariance) or 0
+		jitterY = NameplateSCT.db.profile.yVariance > 0 and
+			math.random(-NameplateSCT.db.profile.yVariance, NameplateSCT.db.profile.yVariance) or 0
+	end
+	randomOffset.x[fontString] = jitterX
+	randomOffset.y[fontString] = jitterY
+
 	if (animation == "verticalUp") then
 		fontString.distance = ANIMATION_VERTICAL_DISTANCE
+		local animName = fontString.pow and "nsctVerticalUpCrit" or "nsctVerticalUp"
+		if self:StartLibAnimate(fontString, animName, baseX + jitterX, baseY + jitterY) then
+			fontString.pow = nil
+		end
 	elseif (animation == "verticalDown") then
 		fontString.distance = ANIMATION_VERTICAL_DISTANCE
-	elseif (animation == "classic") then
-		fontString.distance = ANIMATION_CLASSIC_DISTANCE
-	elseif (animation == "classicnumbers") then
-		local isCrit = fontString.pow and true or false
-		fontString.classicCrit = isCrit
-		fontString.distance = ANIMATION_VERTICAL_DISTANCE
-		local activeCount = 0
-		for activeFs, _ in pairs(animating) do
-			if activeFs ~= fontString
-				and activeFs.animation == "classicnumbers"
-				and activeFs.anchorFrame == fontString.anchorFrame
-				and (activeFs.classicCrit == isCrit)
-			then
-				activeCount = activeCount + 1
-			end
+		local animName = fontString.pow and "nsctVerticalDownCrit" or "nsctVerticalDown"
+		if self:StartLibAnimate(fontString, animName, baseX + jitterX, baseY + jitterY) then
+			fontString.pow = nil
 		end
-		local slot = activeCount + 1
-		if isCrit then
-			if slot == 1 then
-				fontString.classicLaneX = 0
-				fontString.classicLaneY = 10
-			else
-				local idx = slot - 1
-				local side = (idx % 2 == 1) and 1 or -1
-				local lane = math.floor((idx - 1) / 2) + 1
-				fontString.classicLaneX = side * lane * 55
-				fontString.classicLaneY = 10 + lane * 12
-			end
+	elseif (animation == "classic" or animation == "classicnumbers") then
+		self.classicSpawnSeq = (self.classicSpawnSeq or 0) + 1
+		fontString.classicSpawnOrder = self.classicSpawnSeq
+		if animation == "classicnumbers" then
+			fontString.classicCrit = fontString.pow and true or false
+			fontString.distance = ANIMATION_VERTICAL_DISTANCE
 		else
-			local lanes = { 0, 60, -60, 120, -120 }
-			local laneIndex = ((slot - 1) % 5) + 1
-			local row = math.floor((slot - 1) / 5)
-			fontString.classicLaneX = lanes[laneIndex]
-			fontString.classicLaneY = 8 + row * 18
+			fontString.classicCrit = false
+			fontString.distance = ANIMATION_CLASSIC_DISTANCE
+		end
+
+		fontString.classicBaseX = baseX
+		fontString.classicBaseY = baseY
+
+		animating[fontString] = true
+		self:LayoutClassicGroup(fontString.anchorFrame, animation, fontString)
+
+		local animName
+		if animation == "classic" then
+			animName = "nsctClassicRise"
+		elseif fontString.classicCrit then
+			animName = "nsctClassicNumbersCrit"
+		else
+			animName = "nsctClassicNumbersNormal"
+		end
+		if self:StartLibAnimate(fontString, animName,
+			baseX + (fontString.classicLaneX or 0),
+			baseY + (fontString.classicLaneY or 0))
+		then
+			if fontString.classicCrit then
+				fontString.pow = nil
+			end
 		end
 	elseif (animation == "arc") then
 		fontString.distance = ANIMATION_VERTICAL_DISTANCE
@@ -2025,6 +2380,13 @@ function NameplateSCT:Animate(fontString, anchorFrame, duration, animation)
 		fontString.distance = math.random(ANIMATION_RAINFALL_Y_MIN, ANIMATION_RAINFALL_Y_MAX)
 		fontString.rainfallX = math.random(-ANIMATION_RAINFALL_X_MAX, ANIMATION_RAINFALL_X_MAX)
 		fontString.rainfallStartY = -math.random(ANIMATION_RAINFALL_Y_START_MIN, ANIMATION_RAINFALL_Y_START_MAX)
+		local animName = fontString.pow and "nsctRainfallCrit" or "nsctRainfall"
+		if self:StartLibAnimate(fontString, animName,
+			baseX + fontString.rainfallX + jitterX,
+			baseY + fontString.rainfallStartY + jitterY)
+		then
+			fontString.pow = nil
+		end
 	elseif (animation == "fireworks") then
 		fontString.fireworksAngle = math.random() * 2 * math.pi
 		fontString.fireworksDistance = math.random(80, 150)
@@ -2034,10 +2396,6 @@ function NameplateSCT:Animate(fontString, anchorFrame, duration, animation)
 	end
 
 	animating[fontString] = true
-	randomOffset.x[fontString] = NameplateSCT.db.profile.xVariance > 0 and
-		math.random(-NameplateSCT.db.profile.xVariance, NameplateSCT.db.profile.xVariance) or 0
-	randomOffset.y[fontString] = NameplateSCT.db.profile.yVariance > 0 and
-		math.random(-NameplateSCT.db.profile.yVariance, NameplateSCT.db.profile.yVariance) or 0
 
 	-- start onupdate if it's not already running
 	if (NameplateSCT.frame:GetScript("OnUpdate") == nil) then

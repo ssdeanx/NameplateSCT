@@ -1,5 +1,22 @@
 # NameplateSCT
 
+## [1.76] (2026-12-11)
+
+### LibAnimate integration & unified non-overlapping group layout
+
+- **Embedded `LibAnimate` (`embeds.xml`, `NameplateSCT.lua`)** — wired `Libs/LibAnimate/` into the addon load order and registered custom keyframe animations for combat text (`nsctClassicNumbersNormal`, `nsctClassicNumbersCrit`, `nsctClassicRise`, `nsctVerticalUp`, `nsctVerticalUpCrit`, `nsctVerticalDown`, `nsctVerticalDownCrit`, `nsctRainfall`, `nsctRainfallCrit`) and UI transitions (`nsctUiWindowIn`, `nsctUiPageIn`, `nsctUiCardIn`, `nsctUiStatusSlide`, `nsctUiMenuIn`).
+- **Additional combat styles powered by `LibAnimate` (`NameplateSCT.lua`)** — `verticalUp`, `verticalDown`, and `rainfall` now run through `StartLibAnimate` with smooth fade-in/out and `easeOutBack` crit scale pops.
+- **Dashboard & UI polish (`Options/Settings.lua`, `Options/Widgets.lua`)** — added subtle 120–180 ms `LibAnimate` transitions when opening the `/nsct` window, switching pages, staggering the 4 dashboard KPI tiles, sliding status feedback in the footer, and opening dropdown menus, with clean `Stop()` cleanup on drag/hide.
+- **Cleared all `wowlua_ls` diagnostics in `Libs/LibAnimate/` (`Libs/LibAnimate/LibAnimate.lua`)** — typed `LibStub:NewLibrary` as `LibAnimate?`, declared `RegisterAnimation`, `GetAnimationInfo`, `Animate`, `Stop`, `IsAnimating`, and `SlideAnchor` on `LibAnimate`, added optional pause/slide fields to `AnimationState` with `ScriptRegion?` for `anchorRelativeTo`, and named `easingFn` in `CubicBezier` (`0` errors, `0` warnings).
+- **Unified non-overlapping group for `classicnumbers` (`NameplateSCT.lua`)** — all hit categories (normal hits, special/ability hits, crits, autoattacks, heals, and misses) using `classicnumbers` on the same anchor now share one unified group (`LayoutClassicGroup`). Numbers are laid out in centered 3-column rows sized from plain font metrics (never reading secret values) and dynamically reflow with `LibAnimate:SlideAnchor` as new numbers arrive so they never overlap.
+- **Vertical stack spacing for `classic` (`NameplateSCT.lua`)** — rapid `classic` hits on the same anchor now push older hits upward via `LibAnimate:SlideAnchor` to maintain a minimum vertical gap instead of stacking on top of each other.
+- **Clean pooling (`recycleFontString`)** — stops `LibAnimate` on the parent frame and resets `usesLibAnimate`, `classicBaseX`, `classicBaseY`, and `classicSpawnOrder` when a FontString is recycled.
+
+### Version & verification
+
+- **All seven `NameplateSCT*.toc` files report 1.76.**
+- **Verification gates:** `wowlua_ls check .` and `wowlua_ls check Libs/LibAnimate/` pass with 0 errors and 0 warnings, `bash Tests/run.sh` passes 492 checks with 0 failures, and `luac5.1 -p` passes on all Lua files.
+
 ## [1.75] (2026-12-08)
 
 ### New animation style: ClassicNumbers (`classicnumbers`)

@@ -319,6 +319,7 @@ local function visibleMenuRows()
 end
 
 local function hideMenu()
+	if NS.libAnimate and menu then NS.libAnimate:Stop(menu) end
 	if menu then menu:Hide() end
 	if catcher then catcher:Hide() end
 end
@@ -465,6 +466,9 @@ function W.OpenSelect(anchor, options, selected, onPick)
 	catcher:Show()
 	menu:Show()
 	if menu.Raise then menu:Raise() end
+	if NS.libAnimate and anchor then
+		NS.libAnimate:Animate(menu, "nsctUiMenuIn", { duration = 0.12, distance = 6 })
+	end
 end
 
 ---@return boolean

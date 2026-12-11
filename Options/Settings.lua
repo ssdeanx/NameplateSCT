@@ -470,6 +470,7 @@ local function buildDashboard(content)
 	}
 
 	local statTexts = {}
+	content.kpiCards = {}
 	for index, tile in ipairs(tiles) do
 		local card = CreateFrame("Frame", nil, content)
 		card:SetSize(tileWidth, 80)
@@ -481,6 +482,7 @@ local function buildDashboard(content)
 		W.Text(card, tile.hint, 14, -56, tileWidth - 28, "regular", 11, C.dim)
 
 		statTexts[#statTexts + 1] = { region = value, getter = tile.getter }
+		content.kpiCards[#content.kpiCards + 1] = card
 	end
 	y = y - 80 - 12
 
@@ -1682,7 +1684,7 @@ end
 local function createFrame()
 	local created = CreateFrame("Frame", "NameplateSCTSettingsFrame", UIParent)
 	created:SetSize(WINDOW_WIDTH, WINDOW_HEIGHT)
-	created:SetPoint("CENTER")
+	created:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
 	created:SetFrameStrata("DIALOG")
 	created:SetToplevel(true)
 	created:SetClampedToScreen(true)
@@ -1701,13 +1703,28 @@ local function createFrame()
 	created:SetScale(fit)
 	created.fitScale = fit
 	created:RegisterForDrag("LeftButton")
-	created:SetScript("OnDragStart", created.StartMoving)
+	created:SetScript("OnDragStart", function(self)
+		if NS.libAnimate then NS.libAnimate:Stop(self) end
+		self:StartMoving()
+	end)
 	created:SetScript("OnDragStop", created.StopMovingOrSizing)
 	created:Hide()
 	created:SetScript("OnShow", function() NS:SetDashboardTicker(true) end)
 	created:SetScript("OnHide", function()
 		NS:SetDashboardTicker(false)
 		if W.CloseSelect then W.CloseSelect() end
+		if NS.libAnimate then
+			NS.libAnimate:Stop(created)
+			if created.statusFrame then NS.libAnimate:Stop(created.statusFrame) end
+			for _, viewport in pairs(created.pages or {}) do
+				NS.libAnimate:Stop(viewport)
+				if viewport.content and viewport.content.kpiCards then
+					for _, card in ipairs(viewport.content.kpiCards) do
+						NS.libAnimate:Stop(card)
+					end
+				end
+			end
+		end
 	end)
 	W.Panel(created, C.window, C.edge)
 
@@ -1853,8 +1870,13 @@ local function createFrame()
 	footerRule:SetPoint("TOPLEFT", footer, "TOPLEFT", 0, 0)
 	footerRule:SetPoint("TOPRIGHT", footer, "TOPRIGHT", 0, 0)
 
-	created.statusText = W.Text(footer, "Changes apply immediately.", nil, 0, CONTENT_WIDTH, "regular", 12, C.muted)
-	created.statusText:SetPoint("LEFT", footer, "LEFT", SIDEBAR_WIDTH + PAD_LEFT - 1, 0)
+	local statusFrame = CreateFrame("Frame", nil, footer)
+	statusFrame:SetSize(CONTENT_WIDTH, FOOTER_HEIGHT)
+	statusFrame:SetPoint("LEFT", footer, "LEFT", SIDEBAR_WIDTH + PAD_LEFT - 1, 0)
+	created.statusFrame = statusFrame
+
+	created.statusText = W.Text(statusFrame, "Changes apply immediately.", nil, 0, CONTENT_WIDTH, "regular", 12, C.muted)
+	created.statusText:SetPoint("LEFT", statusFrame, "LEFT", 0, 0)
 	created.statusText:SetJustifyV("MIDDLE")
 
 	local footerInfo = W.Text(footer, clientLabel() .. "  ·  " .. sourceLabel(), nil, 0, 220, "regular", 12, C.dim)
@@ -1871,9 +1893,22 @@ local function createFrame()
 	end
 
 	created.SelectPage = function(self, id)
+		local changed = (selectedPageId ~= id)
 		ensurePage(id)
 		for pageId, viewport in pairs(self.pages) do
-			if pageId == id then viewport:Show() else viewport:Hide() end
+			if pageId == id then
+				viewport:Show()
+			else
+				if NS.libAnimate then
+					NS.libAnimate:Stop(viewport)
+					if viewport.content and viewport.content.kpiCards then
+						for _, card in ipairs(viewport.content.kpiCards) do
+							NS.libAnimate:Stop(card)
+						end
+					end
+				end
+				viewport:Hide()
+			end
 		end
 		for pageId, button in pairs(self.navButtons) do
 			button:SetSelected(pageId == id)
@@ -1890,6 +1925,20 @@ local function createFrame()
 		if self.pages[id] and self.pages[id].ResetScroll then self.pages[id]:ResetScroll() end
 		if W.CloseSelect then W.CloseSelect() end
 		NS:RefreshSettings()
+
+		if changed and NS.libAnimate and self.pages[id] then
+			local targetViewport = self.pages[id]
+			NS.libAnimate:Animate(targetViewport, "nsctUiPageIn", { duration = 0.16, distance = 8 })
+			if id == "dashboard" and targetViewport.content and targetViewport.content.kpiCards then
+				for index, card in ipairs(targetViewport.content.kpiCards) do
+					NS.libAnimate:Animate(card, "nsctUiCardIn", {
+						duration = 0.18,
+						distance = 8,
+						delay = (index - 1) * 0.035,
+					})
+				end
+			end
+		end
 	end
 
 	return created
@@ -1919,6 +1968,9 @@ function NS:SetStatus(text, tone)
 	frame.statusText:SetText(text)
 	local color = tone == "warning" and C.warningText or (tone == "good" and C.good) or C.muted
 	frame.statusText:SetTextColor(color[1], color[2], color[3])
+	if (tone == "good" or tone == "warning") and NS.libAnimate and frame.statusFrame and frame:IsShown() then
+		NS.libAnimate:Animate(frame.statusFrame, "nsctUiStatusSlide", { duration = 0.18, distance = 6 })
+	end
 end
 
 --- Put every setting owned by one page back to its default. The page a control belongs to
@@ -1972,9 +2024,15 @@ function NS:OpenDashboard()
 		NS:RefreshScreenAnchors()
 	end
 
+	local wasShown = frame:IsShown()
 	frame:Show()
 	if frame.Raise then frame:Raise() end
 	frame:SelectPage(selectedPageId or "dashboard")
+	if not wasShown and NS.libAnimate then
+		frame:SetScale(frame.fitScale or 1)
+		frame:SetAlpha(1)
+		NS.libAnimate:Animate(frame, "nsctUiWindowIn", { duration = 0.18, distance = 12 })
+	end
 end
 
 -- The dashboard reads live counters, so refresh it on a slow tick. The ticker is only

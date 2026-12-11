@@ -2,9 +2,9 @@
 
 <p style="text-align:center;">**Your damage numbers, on the nameplate they actually landed on.**</p>
 
-<p style="text-align:center;">[![Version](https://img.shields.io/badge/version-1.75-FF8D0A?style=for-the-badge)](CHANGELOG.md) [![License](https://img.shields.io/badge/license-MIT-3DA639?style=for-the-badge)](LICENSE) [![Lua](https://img.shields.io/badge/Lua-5.1-2C2D72?style=for-the-badge)](https://www.lua.org/) [![Clients](<https://img.shields.io/badge/WoW-Retail | Classic | Forever-4A90D9?style=for-the-badge>)](#-compatibility) [![Checks](<https://img.shields.io/badge/offline checks-466 passing-3DA639?style=for-the-badge>)](Tests/run.sh) [![Discord](<https://img.shields.io/badge/Discord-Join the server-5865F2?style=for-the-badge&logo=discord&logoColor=white>)](https://discord.gg/xJBnDmv59)</p>
+<p style="text-align:center;">[![Version](https://img.shields.io/badge/version-1.76-FF8D0A?style=for-the-badge)](CHANGELOG.md) [![License](https://img.shields.io/badge/license-MIT-3DA639?style=for-the-badge)](LICENSE) [![Lua](https://img.shields.io/badge/Lua-5.1-2C2D72?style=for-the-badge)](https://www.lua.org/) [![Clients](<https://img.shields.io/badge/WoW-Retail | Classic | Forever-4A90D9?style=for-the-badge>)](#-compatibility) [![Checks](<https://img.shields.io/badge/offline checks-492 passing-3DA639?style=for-the-badge>)](Tests/run.sh) [![Discord](<https://img.shields.io/badge/Discord-Join the server-5865F2?style=for-the-badge&logo=discord&logoColor=white>)](https://discord.gg/xJBnDmv59)</p>
 
-**Version 1.75** · MIT · Lua 5.1 · Retail / Classic / Forever · 466 offline checks
+**Version 1.76** · MIT · Lua 5.1 · Retail / Classic / Forever · 492 offline checks
 
 ![NameplateSCT](https://media.forgecdn.net/attachments/2211/911/image-png.png)
 
@@ -51,7 +51,17 @@ plate — and an optional screen area for when you play without nameplates.
 
 🧹 **No clutter** — one self-contained addon; libraries are vendored, no external dependencies.
 
-## 🆕 What's new in 1.75
+## 🆕 What's new in 1.76
+
+Integrates **LibAnimate** for keyframe-driven animations and smooth anchor reflow, and fixes overlapping numbers in **ClassicNumbers** and **Classic**.
+
+- **LibAnimate integration (`embeds.xml`, `NameplateSCT.lua`)** — drives `classicnumbers`, `classic`, `verticalUp`, `verticalDown`, and `rainfall` via custom keyframe animations (with `easeOutBack` crit pops and `LibAnimate:SlideAnchor` reflow).
+- **Dashboard & UI polish (`Options/Settings.lua`, `Options/Widgets.lua`)** — subtle `LibAnimate` entrance, page-switch, KPI-card, status-bar, and dropdown-menu transitions.
+- **Unified non-overlapping group (`LayoutClassicGroup`)** — all hit types using `classicnumbers` on the same anchor share one dynamically-reflowing 3-column grid, and rapid `classic` hits push older numbers upward so they never overlap.
+- **All seven client TOCs report 1.76.** The in-game About page and sidebar read that metadata directly.
+- **Verification is current:** `wowlua_ls check .` and `wowlua_ls check Libs/LibAnimate/` pass with no errors or warnings, `luac5.1 -p` passes on all Lua files, and `bash Tests/run.sh` passes 492 checks.
+
+## 📋 Earlier in 1.75
 
 Adds the **ClassicNumbers** animation style and hardens the animation loop for reliability and frame-time efficiency.
 

@@ -6,20 +6,25 @@
 -- Supported versions: Retail, TBC Anniversary, MoP Classic, Forever (1.60.1)
 -------------------------------------------------------------------------------
 
-local MAJOR, MINOR = "LibAnimate", 1
-local lib = LibStub:NewLibrary(MAJOR, MINOR)
-if not lib then return end
-
--------------------------------------------------------------------------------
--- Type Definitions
--------------------------------------------------------------------------------
-
 ---@class LibAnimate
 ---@field animations table<string, AnimationDefinition> Registered animation definitions
 ---@field activeAnimations table<Frame, AnimationState> Currently running animations
+---@field animationQueues table<Frame, any> Active animation queues
+---@field driverFrame Frame? Shared OnUpdate driver frame
+---@field _startQueueEntry (fun(self: LibAnimate, frame: Frame))? Internal queue starter
 ---@field easings table<string, fun(t: number): number> Named easing presets
 ---@field CubicBezier fun(p1x: number, p1y: number, p2x: number, p2y: number): fun(t: number): number
 ---@field ApplyEasing fun(easing: EasingSpec, t: number): number
+---@field RegisterAnimation fun(self: LibAnimate, name: string, definition: AnimationDefinition)
+---@field GetAnimationInfo fun(self: LibAnimate, name: string): AnimationDefinition?
+---@field Animate fun(self: LibAnimate, frame: Frame, name: string, opts: AnimateOpts?): boolean
+---@field Stop fun(self: LibAnimate, frame: Frame)
+---@field IsAnimating fun(self: LibAnimate, frame: Frame): boolean
+---@field SlideAnchor fun(self: LibAnimate, frame: Frame, newX: number, newY: number, duration: number)
+
+local MAJOR, MINOR = "LibAnimate", 1
+local lib = LibStub:NewLibrary(MAJOR, MINOR) --[[@as LibAnimate?]]
+if not lib then return end
 
 ---@class AnimationDefinition
 ---@field type "entrance"|"exit"|"attention" Animation category
@@ -70,7 +75,7 @@ if not lib then return end
 ---@field currentRepeat number Current repeat iteration (starts at 1)
 ---@field onFinished fun(frame: Frame)?
 ---@field anchorPoint string Captured anchor point
----@field anchorRelativeTo Frame? Captured relative-to frame
+---@field anchorRelativeTo ScriptRegion? Captured relative-to frame
 ---@field anchorRelativePoint string Captured relative point
 ---@field anchorX number Captured anchor X offset
 ---@field anchorY number Captured anchor Y offset
@@ -79,6 +84,15 @@ if not lib then return end
 ---@field hasScale boolean Whether the animation defines scale keyframes
 ---@field hasTranslate boolean Whether the animation defines translate keyframes
 ---@field resolvedEasings table<integer, fun(t: number): number>
+---@field isPaused boolean?
+---@field elapsedAtPause number?
+---@field slideFromX number?
+---@field slideFromY number?
+---@field slideToX number?
+---@field slideToY number?
+---@field slideDuration number?
+---@field slideStartTime number?
+---@field slideElapsedAtPause number?
 
 -------------------------------------------------------------------------------
 -- Cached Globals
@@ -260,11 +274,12 @@ local function CubicBezier(p1x, p1y, p2x, p2y)
     --- Returned easing function: maps a normalized progress value through the bezier curve.
     ---@param x number Normalized progress (0-1), clamped at boundaries
     ---@return number y Eased progress value
-    return function(x)
+    local function easingFn(x)
         if x <= 0 then return 0 end
         if x >= 1 then return 1 end
         return sampleCurveY(solveCurveX(x))
     end
+    return easingFn
 end
 
 lib.CubicBezier = CubicBezier
@@ -661,6 +676,7 @@ function lib:Animate(frame, name, opts)
         error("LibAnimate: repeatCount must be 0 (infinite) or a positive integer", 2)
     end
 
+    ---@type AnimationState
     local state = {
         definition = def,
         keyframes = def.keyframes,

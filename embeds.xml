@@ -17,4 +17,5 @@
   <Include file="Libs\AceLocale-3.0\AceLocale-3.0.xml"/>
 
   <Script file="Libs\LibEasing\LibEasing.lua"/>
+  <Include file="Libs\LibAnimate\lib.xml"/>
 </Ui>

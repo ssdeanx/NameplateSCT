@@ -55,11 +55,20 @@ local function NewRegion(kind)
 	region.SetPoint = function(self, ...)
 		local a = { ... }
 		self._point = { a[1], a[4], a[5] }
+		self._fullPoint = { a[1], a[2], a[3], a[4], a[5] }
+	end
+	region.GetPoint = function(self)
+		if self._fullPoint then
+			return unpack(self._fullPoint)
+		end
 	end
 	region.SetAllPoints = function() end
-	region.ClearAllPoints = function() end
+	region.ClearAllPoints = function(self)
+		self._point = nil
+		self._fullPoint = nil
+	end
 	region.SetAlpha = function(self, value) self._alpha = value end
-	region.GetAlpha = function() return 1 end
+	region.GetAlpha = function(self) return self._alpha or 1 end
 	region.SetDrawLayer = function() end
 	region.SetParent = function(self, parent) self._parent = parent; return self end
 	region.GetParent = function(self) return self._parent end
@@ -73,6 +82,7 @@ local function NewRegion(kind)
 	region.IsShown = function(self) return self._shown ~= false end
 	region.SetSize = function(self, w, h) self._w, self._h = w, h end
 	region.SetScale = function(self, value) self._scale = value end
+	region.GetScale = function(self) return self._scale or 1 end
 	region.SetClipsChildren = function(self, value) self._clipsChildren = value end
 	region.GetWidth = function(self) return self._w or 0 end
 	region.GetHeight = function(self) return self._h or 0 end
@@ -372,8 +382,22 @@ local function deepcopy(value)
 	return copy
 end
 
-LibStub = function(name, silent)
-	if name == "AceAddon-3.0" then
+LibStub = setmetatable({
+	libs = {},
+	minors = {},
+	NewLibrary = function(self, major, minor)
+		local oldMinor = self.minors[major]
+		if oldMinor and oldMinor >= minor then return nil end
+		self.minors[major] = minor
+		self.libs[major] = self.libs[major] or {}
+		return self.libs[major], oldMinor
+	end,
+}, {
+	__call = function(self, name, silent)
+		if self.libs[name] then
+			return self.libs[name], self.minors[name]
+		end
+		if name == "AceAddon-3.0" then
 		return {
 			NewAddon = function(_, addonName)
 				local addon = { _name = addonName }
@@ -449,12 +473,17 @@ LibStub = function(name, silent)
 		if silent then return nil end
 		return {}
 	end
+	if silent then return nil end
 	error("unexpected library: " .. tostring(name))
 end
+})
 
 --------------------------------------------------------------------------------
--- Load the addon
+-- Load LibAnimate and the addon
 --------------------------------------------------------------------------------
+
+dofile("Libs/LibAnimate/LibAnimate.lua")
+dofile("Libs/LibAnimate/Animations.lua")
 
 local addonPath = (arg and arg[1]) or "NameplateSCT.lua"
 local chunk = assert(loadfile(addonPath))
@@ -2883,37 +2912,150 @@ if finalTick and plateFrames["nameplate1"] then
 		"sway actually moves the number sideways",
 		swayedFontString and swayedFontString._point and tostring(swayedFontString._point[2]))
 
-	-- ClassicNumbers: normal hits spread into alternating lanes and fade in; crits fan out.
+	-- ClassicNumbers & Classic: LibAnimate integration + unified non-overlapping group layout.
 	;(function()
+		local libAnimate = NS.libAnimate
+		local function tickAll()
+			local okTick, errTick = pcall(finalTick, NS.frame)
+			if not okTick then return false, errTick end
+			if libAnimate and libAnimate.driverFrame and libAnimate.driverFrame:IsShown() then
+				local driverUpdate = libAnimate.driverFrame._scripts and libAnimate.driverFrame._scripts["OnUpdate"]
+				if driverUpdate then
+					local okLib, errLib = pcall(driverUpdate, libAnimate.driverFrame)
+					if not okLib then return false, errLib end
+				end
+			end
+			return true
+		end
+
 		_G.__now = _G.__now + 2
-		local tickOk = pcall(finalTick, NS.frame)
+		local tickOk = tickAll()
 		ok(tickOk, "flush previous animations before classicnumbers check")
+
+		ok(libAnimate ~= nil, "LibAnimate is attached on NameplateSCT")
+		ok(libAnimate and libAnimate:GetAnimationInfo("nsctClassicNumbersNormal") ~= nil,
+			"nsctClassicNumbersNormal is registered in LibAnimate")
+		ok(libAnimate and libAnimate:GetAnimationInfo("nsctClassicNumbersCrit") ~= nil,
+			"nsctClassicNumbersCrit is registered in LibAnimate")
+		ok(libAnimate and libAnimate:GetAnimationInfo("nsctClassicRise") ~= nil,
+			"nsctClassicRise is registered in LibAnimate")
+
 		NS.db.profile.xOffset = 0
 		NS.db.profile.yOffset = 0
 		NS.db.profile.xOffsetPersonal = 0
 		NS.db.profile.yOffsetPersonal = 0
+
+		-- 1. First normal hit starts centered at (0, 0).
 		NS:DisplayText(nil, "111", 20, "classicnumbers", nil, false, "Riptide", "nameplate1", 1, 1, 1)
 		local cnHit1 = _G.__lastNumberFontString
-		NS:DisplayText(nil, "222", 20, "classicnumbers", nil, false, "Riptide", "nameplate1", 1, 1, 1)
-		local cnHit2 = _G.__lastNumberFontString
-		_G.__now = _G.__now + 0.05
-		local cnTicked, cnErr = pcall(finalTick, NS.frame)
-		ok(cnTicked, "classicnumbers normal hits tick without error", cnErr)
-		ok(cnHit1 and cnHit1.classicLaneX == 0, "classicnumbers first hit uses center lane")
-		ok(cnHit2 and cnHit2.classicLaneX == 60, "classicnumbers second hit spreads to lane +60")
-		ok(cnHit1 and (cnHit1._alpha or 1) < 1, "classicnumbers fades in during first 30% of duration")
+		ok(cnHit1 and cnHit1.usesLibAnimate, "classicnumbers uses LibAnimate")
+		ok(cnHit1 and cnHit1.classicLaneX == 0 and cnHit1.classicLaneY == 0,
+			"classicnumbers first hit starts at center (0, 0)")
 
-		NS:DisplayText(nil, "999", 20, "classicnumbers", nil, true, "Riptide", "nameplate1", 1, 1, 1)
+		-- 2. Adding a second hit (e.g., special/ability hit) reflows both into one row with SlideAnchor.
+		NS:DisplayText(nil, "222", 20, "classicnumbers", nil, false, "Lightning Bolt", "nameplate1", 1, 1, 1)
+		local cnHit2 = _G.__lastNumberFontString
+		local hit1State = libAnimate and cnHit1 and libAnimate.activeAnimations[cnHit1:GetParent()]
+		ok(hit1State and hit1State.slideStartTime ~= nil,
+			"classicnumbers triggers LibAnimate:SlideAnchor on existing hit when a second hit arrives")
+		ok(cnHit1 and cnHit2 and cnHit1.classicLaneX < 0 and cnHit2.classicLaneX > 0
+			and (cnHit2.classicLaneX - cnHit1.classicLaneX) >= 68,
+			"classicnumbers two hits share row 0 with >= 68px horizontal spacing")
+
+		-- 3. Adding a crit on the same anchor stays in the SAME unified group (no crit/normal overlap).
+		NS:DisplayText(nil, "999", 20, "classicnumbers", nil, true, "Lava Burst", "nameplate1", 1, 1, 1)
 		local cnCrit1 = _G.__lastNumberFontString
-		NS:DisplayText(nil, "888", 20, "classicnumbers", nil, true, "Riptide", "nameplate1", 1, 1, 1)
-		local cnCrit2 = _G.__lastNumberFontString
+		ok(cnHit1 and cnHit2 and cnCrit1
+			and cnHit1.classicLaneX ~= cnHit2.classicLaneX
+			and cnHit2.classicLaneX ~= cnCrit1.classicLaneX
+			and cnHit1.classicLaneX ~= cnCrit1.classicLaneX,
+			"classicnumbers normal hits and crits share one unified non-overlapping row")
+
+		-- 4. Adding a 4th hit pushes the oldest hit onto Row 1 (classicLaneY > 0).
+		NS:DisplayText(nil, "444", 20, "classicnumbers", nil, false, "Earth Shock", "nameplate1", 1, 1, 1)
+		local cnHit4 = _G.__lastNumberFontString
+		ok(cnHit1 and cnHit1.classicLaneY > 0 and cnHit4 and cnHit4.classicLaneY == 0,
+			"classicnumbers 4th hit pushes oldest onto row 1 while newest stays on row 0")
+
+		-- 5. Tick animations and verify SlideAnchor interpolates and alpha fades in.
 		_G.__now = _G.__now + 0.05
-		local cnCritTicked, cnCritErr = pcall(finalTick, NS.frame)
-		ok(cnCritTicked, "classicnumbers crits tick without error", cnCritErr)
-		ok(cnCrit1 and cnCrit1.classicCrit and cnCrit1.classicLaneX == 0,
-			"classicnumbers first crit fans at center")
-		ok(cnCrit2 and cnCrit2.classicCrit and cnCrit2.classicLaneX == 55,
-			"classicnumbers second crit fans to +55")
+		local cnTicked, cnErr = tickAll()
+		ok(cnTicked, "classicnumbers ticks with LibAnimate without error", cnErr)
+		local p1 = cnHit1 and cnHit1:GetParent()
+		ok(p1 and (p1:GetAlpha() or 1) < 1, "classicnumbers fades in at start via LibAnimate")
+
+		-- 6. Expiring an earlier hit and spawning a new hit does not collide with active hits.
+		_G.__now = _G.__now + 0.6
+		NS:DisplayText(nil, "555", 20, "classicnumbers", nil, false, "Frost Shock", "nameplate1", 1, 1, 1)
+		local cnHit5 = _G.__lastNumberFontString
+		ok(cnHit5 and cnHit4 and cnHit5.classicLaneX ~= cnHit4.classicLaneX,
+			"classicnumbers new hit after partial lifetime never collides with active hit")
+
+		-- 7. Flush and verify recycling stops LibAnimate on the parent frame.
+		_G.__now = _G.__now + 2
+		tickAll()
+		ok(p1 and libAnimate and not libAnimate:IsAnimating(p1),
+			"recycling stops LibAnimate on the parent frame")
+
+		-- 8. Classic preset: rapid hits on the same anchor push older hits upward via SlideAnchor.
+		NS:DisplayText(nil, "101", 20, "classic", nil, false, "Riptide", "nameplate1", 1, 1, 1)
+		local cl1 = _G.__lastNumberFontString
+		NS:DisplayText(nil, "202", 20, "classic", nil, false, "Lightning Bolt", "nameplate1", 1, 1, 1)
+		local cl2 = _G.__lastNumberFontString
+		ok(cl1 and cl2 and cl1.usesLibAnimate and cl2.usesLibAnimate,
+			"classic preset uses LibAnimate")
+		ok(cl1 and cl1.classicLaneY > 0 and cl2 and cl2.classicLaneY == 0,
+			"classic preset pushes older hit upward so rapid hits never overlap")
+		local cl1State = libAnimate and cl1 and libAnimate.activeAnimations[cl1:GetParent()]
+		ok(cl1State and cl1State.slideStartTime ~= nil,
+			"classic preset uses LibAnimate:SlideAnchor to smoothly push older hit")
+		_G.__now = _G.__now + 0.1
+		local clTicked, clErr = tickAll()
+		ok(clTicked, "classic preset ticks with LibAnimate without error", clErr)
+
+		-- 9. verticalUp, verticalDown, and rainfall use LibAnimate and tick cleanly.
+		for _, laStyle in ipairs({ "verticalUp", "verticalDown", "rainfall" }) do
+			NS:DisplayText(nil, "303", 20, laStyle, nil, false, "Riptide", "nameplate1", 1, 1, 1)
+			local laFs = _G.__lastNumberFontString
+			ok(laFs and laFs.usesLibAnimate, laStyle .. " uses LibAnimate")
+		end
+		_G.__now = _G.__now + 0.1
+		local laTicked, laErr = tickAll()
+		ok(laTicked, "verticalUp, verticalDown, and rainfall tick with LibAnimate without error", laErr)
+
+		-- 10. UI polish animations are registered and trigger on dashboard, pages, status, and menus.
+		for _, uiAnim in ipairs({ "nsctUiWindowIn", "nsctUiPageIn", "nsctUiCardIn", "nsctUiStatusSlide", "nsctUiMenuIn" }) do
+			ok(libAnimate and libAnimate:GetAnimationInfo(uiAnim) ~= nil,
+				uiAnim .. " is registered in LibAnimate")
+		end
+		local dashFrame = _G.NameplateSCTSettingsFrame
+		if dashFrame then
+			dashFrame:Hide()
+			local savedFit = dashFrame.fitScale
+			NS:OpenDashboard()
+			ok(libAnimate and libAnimate:IsAnimating(dashFrame),
+				"opening the dashboard animates NameplateSCTSettingsFrame via LibAnimate")
+			eq(dashFrame.fitScale, savedFit, "dashboard entrance preserves fitScale")
+			dashFrame:SelectPage("animations")
+			local animPage = dashFrame.pages and dashFrame.pages["animations"]
+			ok(animPage and libAnimate and libAnimate:IsAnimating(animPage),
+				"switching pages animates the new page viewport")
+			NS:SetStatus("Saved.", "good")
+			ok(dashFrame.statusFrame and libAnimate and libAnimate:IsAnimating(dashFrame.statusFrame),
+				"SetStatus animates the footer statusFrame")
+			local selectAnchor = CreateFrame("Button", nil, dashFrame)
+			selectAnchor:SetSize(180, 28)
+			selectAnchor:SetPoint("TOPLEFT", dashFrame, "TOPLEFT", 10, -10)
+			NS.W.OpenSelect(selectAnchor, { { value = "a", text = "A" } }, "a", function() end)
+			ok(_G.NameplateSCTSelectMenu and libAnimate and libAnimate:IsAnimating(_G.NameplateSCTSelectMenu),
+				"opening a select menu animates NameplateSCTSelectMenu")
+			dashFrame:Hide()
+			if dashFrame._scripts and dashFrame._scripts["OnHide"] then
+				dashFrame._scripts["OnHide"](dashFrame)
+			end
+			ok(libAnimate and not libAnimate:IsAnimating(dashFrame),
+				"hiding the dashboard stops LibAnimate on the window")
+		end
 	end)()
 end
 
