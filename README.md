@@ -2,9 +2,9 @@
 
 <p style="text-align:center;">**Your damage numbers, on the nameplate they actually landed on.**</p>
 
-<p style="text-align:center;">[![Version](https://img.shields.io/badge/version-1.78-FF8D01?style=for-the-badge)](CHANGELOG.md) [![License](https://img.shields.io/badge/license-MIT-3DA639?style=for-the-badge)](LICENSE) [![Lua](https://img.shields.io/badge/Lua-5.1-2C2D72?style=for-the-badge)](https://www.lua.org/) [![Clients](<https://img.shields.io/badge/WoW-Retail | Classic | Forever-4A90D9?style=for-the-badge>)](#-compatibility) [![Checks](<https://img.shields.io/badge/offline checks-685 passing-3DA639?style=for-the-badge>)](Tests/run.sh) [![Discord](<https://img.shields.io/badge/Discord-Join the server-5865F2?style=for-the-badge&logo=discord&logoColor=white>)](https://discord.gg/xJBnDmv59)</p>
+<p style="text-align:center;">[![Version](https://img.shields.io/badge/version-1.78-FF8D01?style=for-the-badge)](CHANGELOG.md) [![License](https://img.shields.io/badge/license-MIT-3DA639?style=for-the-badge)](LICENSE) [![Lua](https://img.shields.io/badge/Lua-5.1-2C2D72?style=for-the-badge)](https://www.lua.org/) [![Clients](<https://img.shields.io/badge/WoW-Retail | Classic | Forever-4A90D9?style=for-the-badge>)](#-compatibility) [![Checks](<https://img.shields.io/badge/offline checks-688 passing-3DA639?style=for-the-badge>)](Tests/run.sh) [![Discord](<https://img.shields.io/badge/Discord-Join the server-5865F2?style=for-the-badge&logo=discord&logoColor=white>)](https://discord.gg/xJBnDmv59)</p>
 
-**Version 1.78** · MIT · Lua 5.1 · Retail / Classic / Forever · 685 offline checks
+**Version 1.78** · MIT · Lua 5.1 · Retail / Classic / Forever · 688 offline checks
 
 ![NameplateSCT](https://media.forgecdn.net/attachments/2211/911/image-png.png)
 
@@ -62,7 +62,7 @@ Full Chinese localisation with a bundled CJK font, a smarter settings search, co
 - **Logo-matched dashboard (`Options/Widgets.lua`)** — the palette is resampled from `logo.jpeg`: neutral near-black surfaces, white text, and the logo's red-orange to amber accent. Sliders now fill like progress bars with a white thumb, so the filled portion is easy to see.
 - **White auto-attacks on by default (`NameplateSCT.lua`)** — melee damage and white auto-attacks were always the defaults; a one-time correction now turns both on for existing profiles that had them saved off.
 - **All seven client TOCs report 1.78.** The in-game About page and sidebar read that metadata directly.
-- **Verification is current:** `wowlua_ls check .` passes with no errors or warnings, `luac5.1 -p` passes on all Lua files, and `bash Tests/run.sh` passes 685 checks.
+- **Verification is current:** `wowlua_ls check .` passes with no errors or warnings, `luac5.1 -p` passes on all Lua files, and `bash Tests/run.sh` passes 688 checks.
 
 ## 📋 Earlier in 1.77
 
@@ -282,6 +282,8 @@ it. Turn it on for one crit colour across the board.
 🔤 **Fonts** — every font LibSharedMedia provides; unknown names fall back to your client's
 default font. Settings text uses the bundled Source Sans 3 (Latin + Cyrillic) and, on
 Chinese clients, the bundled WenQuanYi Micro Hei, so every supported language renders completely.
+The bundled font is also registered with LibSharedMedia, so it can be picked as the combat
+font on any client — including for the localised Miss/Parry/Absorb words.
 
 🏷️ **Icons** — off by default; tick *Show spell icons* to put the spell icon next to the number,
 icons only, borderless, scaled, and skinned by Masque if it is installed.
@@ -414,7 +416,7 @@ Most players want **Fountain** for abilities and **Vertical Up** for crits, whic
 
 ## 🧪 Quality
 
-🧪 **685 offline checks** drive real events through the combat path: event source, secret values,
+🧪 **688 offline checks** drive real events through the combat path: event source, secret values,
 de-duplication, misses, thresholds, off-target styling, the shadow, the preview, the settings
 audit and the window itself.
 

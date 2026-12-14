@@ -479,6 +479,14 @@ LibStub = setmetatable({
 				end,
 				-- Two fonts, like a real install: a one-entry list cannot prove a selection.
 				List = function() return { "Friz Quadrata TT", "Arial Narrow" } end,
+				LOCALE_BIT_koKR = 1, LOCALE_BIT_ruRU = 2, LOCALE_BIT_zhCN = 4,
+				LOCALE_BIT_zhTW = 8, LOCALE_BIT_western = 128,
+				Register = function(_, mediatype, key, data, mask)
+					local reg = _G.__nsctRegisteredMedia or {}
+					_G.__nsctRegisteredMedia = reg
+					reg[mediatype .. ":" .. key] = { data = data, mask = mask }
+					return true
+				end,
 				IsValid = function(_, _, value) return value == "Friz Quadrata TT" or value == "Arial Narrow" end,
 			}
 		elseif name == "AceLocale-3.0" then
@@ -534,6 +542,16 @@ chunk("NameplateSCT")
 local NS = _G.NameplateSCT
 ok(NS ~= nil, "the addon publishes itself as _G.NameplateSCT")
 ok(NS.hasCombatRestrictions == true, "Forever detected as a restricted client")
+
+-- The bundled CJK font must be registered with LibSharedMedia (with every locale bit,
+-- or LSM drops it on non-western clients) so combat words like Miss/Parry can use it.
+do
+	local wqy = _G.__nsctRegisteredMedia and _G.__nsctRegisteredMedia["font:NameplateSCT WenQuanYi Micro Hei"]
+	ok(wqy ~= nil, "the bundled WenQuanYi font is registered with LibSharedMedia")
+	eq(wqy and wqy.data, "Interface\\AddOns\\NameplateSCT\\Media\\Fonts\\WenQuanYiMicroHei.ttf",
+		"registered font path is the bundled file")
+	eq(wqy and wqy.mask, 143, "registration carries every locale bit (koKR|ruRU|zhCN|zhTW|western)")
+end
 
 -- A v1.57-era saved variable: settings under the shared `global` namespace.
 _G.NameplateSCTDB = {

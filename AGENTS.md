@@ -22,7 +22,7 @@ During implementation, use the language server as the fast inner loop:
 | Command | Proves | Expected |
 | :--- | :--- | :--- |
 | `wowlua_ls check .` | final whole-addon diagnostic pass | `No errors or warnings` (12 files, 47 library files skipped) |
-| `bash Tests/run.sh` | runtime behaviour | `685 checks, 0 failed` |
+| `bash Tests/run.sh` | runtime behaviour | `688 checks, 0 failed` |
 | `luac5.1 -p <file>` | syntax per changed file, or all Lua files for release | silent |
 
 Run all three once the code is stable and before claiming a change works. `luacheck` is

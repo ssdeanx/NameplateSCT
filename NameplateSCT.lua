@@ -16,6 +16,19 @@ local AceLocale = assert(LibStub("AceLocale-3.0"), "NameplateSCT requires AceLoc
 local L = AceLocale:GetLocale("NameplateSCT")
 local MSQ = LibStub("Masque", true)
 
+-- Register the bundled WenQuanYi Micro Hei with LibSharedMedia so it appears in the
+-- combat font picker on every client: combat text includes localised words (Miss,
+-- Parry, Absorb) that a Latin-only face cannot draw, and the bundled file renders
+-- regardless of the client's own font assignments. The langmask is load-bearing:
+-- LSM silently ignores a font registered without one on a non-western client. The
+-- face covers Han, Hangul and Cyrillic glyphs, hence every locale bit.
+if SharedMedia.Register then
+	SharedMedia:Register("font", "NameplateSCT WenQuanYi Micro Hei",
+		"Interface\\AddOns\\NameplateSCT\\Media\\Fonts\\WenQuanYiMicroHei.ttf",
+		SharedMedia.LOCALE_BIT_koKR + SharedMedia.LOCALE_BIT_ruRU + SharedMedia.LOCALE_BIT_zhCN
+			+ SharedMedia.LOCALE_BIT_zhTW + SharedMedia.LOCALE_BIT_western)
+end
+
 ---@class NameplateSCTFrame : Frame
 ---@field MSQGroup any
 
