@@ -2,9 +2,9 @@
 
 <p style="text-align:center;">**Your damage numbers, on the nameplate they actually landed on.**</p>
 
-<p style="text-align:center;">[![Version](https://img.shields.io/badge/version-1.77-FF8D0A?style=for-the-badge)](CHANGELOG.md) [![License](https://img.shields.io/badge/license-MIT-3DA639?style=for-the-badge)](LICENSE) [![Lua](https://img.shields.io/badge/Lua-5.1-2C2D72?style=for-the-badge)](https://www.lua.org/) [![Clients](<https://img.shields.io/badge/WoW-Retail | Classic | Forever-4A90D9?style=for-the-badge>)](#-compatibility) [![Checks](<https://img.shields.io/badge/offline checks-685 passing-3DA639?style=for-the-badge>)](Tests/run.sh) [![Discord](<https://img.shields.io/badge/Discord-Join the server-5865F2?style=for-the-badge&logo=discord&logoColor=white>)](https://discord.gg/xJBnDmv59)</p>
+<p style="text-align:center;">[![Version](https://img.shields.io/badge/version-1.78-FF8D01?style=for-the-badge)](CHANGELOG.md) [![License](https://img.shields.io/badge/license-MIT-3DA639?style=for-the-badge)](LICENSE) [![Lua](https://img.shields.io/badge/Lua-5.1-2C2D72?style=for-the-badge)](https://www.lua.org/) [![Clients](<https://img.shields.io/badge/WoW-Retail | Classic | Forever-4A90D9?style=for-the-badge>)](#-compatibility) [![Checks](<https://img.shields.io/badge/offline checks-685 passing-3DA639?style=for-the-badge>)](Tests/run.sh) [![Discord](<https://img.shields.io/badge/Discord-Join the server-5865F2?style=for-the-badge&logo=discord&logoColor=white>)](https://discord.gg/xJBnDmv59)</p>
 
-**Version 1.77** · MIT · Lua 5.1 · Retail / Classic / Forever · 685 offline checks
+**Version 1.78** · MIT · Lua 5.1 · Retail / Classic / Forever · 685 offline checks
 
 ![NameplateSCT](https://media.forgecdn.net/attachments/2211/911/image-png.png)
 
@@ -31,6 +31,8 @@ plate — and an optional screen area for when you play without nameplates.
 
 🔎 **Search** — type in the title bar; every matching setting appears as a live control.
 
+🌐 **Chinese, Russian & Korean** — full zhCN/zhTW settings translation with a bundled CJK font; core ruRU/koKR terms, English fallback per key.
+
 🎨 **Colour swatches** — pick a colour from a palette, or type the hex value.
 
 💾 **Backup** — export your look as a text block and paste it back.
@@ -51,7 +53,18 @@ plate — and an optional screen area for when you play without nameplates.
 
 🧹 **No clutter** — one self-contained addon; libraries are vendored, no external dependencies.
 
-## 🆕 What's new in 1.77
+## 🆕 What's new in 1.78
+
+Full Chinese localisation with a bundled CJK font, a smarter settings search, core Russian/Korean terms, a dashboard palette resampled from the logo, and white auto-attacks enforced on.
+
+- **Full Chinese localisation, bundled font (`Locales/zhCN.lua`, `Locales/zhTW.lua`, `Media/Fonts/WenQuanYiMicroHei.ttf`)** — the whole settings window is translated in Simplified and Traditional Chinese (564 aligned keys, based on TomFord90's patch), rendered in the bundled WenQuanYi Micro Hei so glyphs are complete on any client. Russian and Korean get the core terms; anything untranslated falls back to English per key.
+- **Smarter search (`Options/Settings.lua`)** — the first search builds every page so nothing is unfindable, hits resolve to their owning page instead of a dashboard duplicate, and search indexes localised labels, tips and options, with the spell/NPC filters as proper multiline rows.
+- **Logo-matched dashboard (`Options/Widgets.lua`)** — the palette is resampled from `logo.jpeg`: neutral near-black surfaces, white text, and the logo's red-orange to amber accent. Sliders now fill like progress bars with a white thumb, so the filled portion is easy to see.
+- **White auto-attacks on by default (`NameplateSCT.lua`)** — melee damage and white auto-attacks were always the defaults; a one-time correction now turns both on for existing profiles that had them saved off.
+- **All seven client TOCs report 1.78.** The in-game About page and sidebar read that metadata directly.
+- **Verification is current:** `wowlua_ls check .` passes with no errors or warnings, `luac5.1 -p` passes on all Lua files, and `bash Tests/run.sh` passes 685 checks.
+
+## 📋 Earlier in 1.77
 
 White damage is reliable again on every client (including Forever), the dashboard is regrouped with animation quick controls and a new logo, sliders become progress bars you can type into, travel distances are tunable, and a What's New popup summarises every update.
 
@@ -267,7 +280,8 @@ it. Turn it on for one crit colour across the board.
 ⚕️ **Healing** — a heal colour, an optional heal crit colour, and the heal animations.
 
 🔤 **Fonts** — every font LibSharedMedia provides; unknown names fall back to your client's
-default font, so CJK and Cyrillic clients look right.
+default font. Settings text uses the bundled Source Sans 3 (Latin + Cyrillic) and, on
+Chinese clients, the bundled WenQuanYi Micro Hei, so every supported language renders completely.
 
 🏷️ **Icons** — off by default; tick *Show spell icons* to put the spell icon next to the number,
 icons only, borderless, scaled, and skinned by Masque if it is installed.
@@ -425,7 +439,8 @@ Every release, newest first, in [CHANGELOG.md](CHANGELOG.md).
 
 ## 📜 License
 
-MIT — see [LICENSE](LICENSE). Bundled Source Sans 3 fonts are under the SIL Open Font License.
+MIT — see [LICENSE](LICENSE). Bundled Source Sans 3 fonts are under the SIL Open Font License;
+the bundled WenQuanYi Micro Hei font is Apache-2.0 (see `Media/Fonts/LICENSE-WenQuanYiMicroHei.txt`).
 
 ## 🙏 Credits
 
@@ -439,7 +454,7 @@ who reported a bug with a real error log.
 ### Attribution and license
 
 📜 **License:** MIT — see [LICENSE](LICENSE). Bundled Source Sans 3 fonts are under the SIL Open
-Font License (OFL).
+Font License (OFL); the bundled WenQuanYi Micro Hei font is Apache-2.0.
 
 🙏 **Original project (starting reference):** this addon is a derivative of **Nameplate Scrolling
 Combat Text**, published on CurseForge by **mpstark** (member: **justw8**), with 3.4M+ downloads:
