@@ -3,7 +3,7 @@
 Orientation for any agent or automation session working in this repository.
 
 NameplateSCT — a World of Warcraft addon that draws scrolling combat text on nameplates or a
-screen area. Version 1.75. Read `CHANGELOG.md` first: its newest entry is the current state.
+screen area. Version 1.78. Read `CHANGELOG.md` first: its newest entry is the current state.
 
 ## 1. Verification workflow (LSP-first)
 
@@ -22,7 +22,7 @@ During implementation, use the language server as the fast inner loop:
 | Command | Proves | Expected |
 | :--- | :--- | :--- |
 | `wowlua_ls check .` | final whole-addon diagnostic pass | `No errors or warnings` (12 files, 47 library files skipped) |
-| `bash Tests/run.sh` | runtime behaviour | `466 checks, 0 failed` |
+| `bash Tests/run.sh` | runtime behaviour | `685 checks, 0 failed` |
 | `luac5.1 -p <file>` | syntax per changed file, or all Lua files for release | silent |
 
 Run all three once the code is stable and before claiming a change works. `luacheck` is
@@ -108,7 +108,7 @@ wowlua_ls -h                      # all subcommands
 | `Options/Widgets.lua` | brand palette `W.C`, painting, text, switch, slider, cycle row, edit box, scroll page |
 | `Options/Settings.lua` | the `/nsct` window: dashboard + seven pages, all writing `db.profile` |
 | `Tests/harness/unit_combat_test.lua` | stubs the client and drives real events through the registration table |
-| `Media/` | `logo.tga` (must stay 32-bit type-2 TGA) and the bundled Source Sans 3 fonts (OFL) |
+| `Media/` | bundled Source Sans 3 fonts (OFL) and UI textures; the logo (`logo.tga`/`logo.png`, must stay 32-bit type-2 TGA) lives at the repo root |
 | `Libs/` | vendored Ace3 + LibSharedMedia + LibEasing; declared as a `library` root |
 
 Data flow: event → normalise per source → threshold/filter → text (secret pass-through where

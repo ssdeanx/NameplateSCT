@@ -61,6 +61,7 @@ local MSQ = LibStub("Masque", true)
 ---@field classicBaseX number?
 ---@field classicBaseY number?
 ---@field classicSpawnOrder number?
+---@field parentAlpha number?
 ---@field targetCheckedAt number?
 ---@field targetValue boolean?
 ---@field deadCheckedAt number?
@@ -69,6 +70,7 @@ local MSQ = LibStub("Masque", true)
 ---@class NameplateSCT : AceAddon-3.0, AceConsole-3.0, AceEvent-3.0
 ---@field db any
 ---@field frame NameplateSCTFrame
+---@field L table<string, string>
 ---@field W any palette and widget helpers, installed by Options/Widgets.lua
 ---@field OpenDashboard (fun(self: NameplateSCT))? installed by Options/Settings.lua
 ---@field screenAnchors table?
@@ -77,12 +79,16 @@ local MSQ = LibStub("Masque", true)
 ---@field castFrame Frame?
 ---@field libAnimate LibAnimate?
 ---@field classicSpawnSeq number?
+---@field classicGroupScratch NameplateSCTFontString[]?
+---@field classicSortDesc (fun(a: NameplateSCTFontString, b: NameplateSCTFontString): boolean)?
+---@field libAnimateOpts AnimateOpts?
 local NameplateSCT = AceAddon:NewAddon("NameplateSCT", "AceConsole-3.0", "AceEvent-3.0")
 -- AceAddon keeps the addon table in its own registry; it does NOT publish it under the
 -- addon's name. Options/Widgets.lua and Options/Settings.lua look the object up as
 -- _G.NameplateSCT, so without this line both modules return at their first statement: no
 -- palette, no dashboard, and /nsct silently falls through to the Blizzard AddOns panel.
 _G.NameplateSCT = NameplateSCT
+NameplateSCT.L = L
 local addonFrame = CreateFrame("Frame", nil, UIParent)
 ---@cast addonFrame NameplateSCTFrame
 NameplateSCT.frame = addonFrame
@@ -313,9 +319,18 @@ end
 ---@param unit string?
 ---@return Frame?
 local function getNamePlateForUnit(unit)
-	if not unit or isSecretValue(unit) or isTargetOfTargetToken(unit) then return nil end
+	if not unit or isSecretValue(unit) then return nil end
 	local namePlates = C_NamePlate
 	if not namePlates or not namePlates.GetNamePlateForUnit then return nil end
+	if unit == "pettarget" then
+		-- The one derived token that names a damageable victim you own: your pet's target.
+		-- The documented second argument (includeForbidden) is what lets the client hand
+		-- back its plate; every other *-target alias stays refused here untouched.
+		local okPet, plate = pcall(namePlates.GetNamePlateForUnit, unit, true)
+		if not okPet then return nil end
+		return plate
+	end
+	if isTargetOfTargetToken(unit) then return nil end
 	-- The documented contract is exactly one NamePlateFrame with Nilable = false: the call
 	-- either hands back a frame or raises. It is therefore wrapped and its own result is
 	-- returned untouched -- no nil is invented for a result the client guarantees.
@@ -370,6 +385,33 @@ NameplateSCT.diagnostics = {
 	-- because every hit in the window is yours there.
 	swingLagBuckets = {},
 	swingLagOverflow = 0,
+	-- For hits refused as "waiting for player swing": how old the newest stamp was when the
+	-- hit arrived (plain seconds, never the secret amount). The admitted-only lag histogram
+	-- above cannot say whether refused hits missed the window by milliseconds or never had
+	-- a live stamp at all; this says it in the next copied report.
+	waitAgeSum = 0,
+	waitAgeCount = 0,
+	waitAgeMax = 0,
+	waitExpired = 0,
+	-- Why a hit was left "waiting for player swing", split so the copied report can
+	-- say which check actually failed instead of one bucket for all of them:
+	--   waitNoStamp  no stamp was pending at all (consumed by an earlier hit, or
+	--                PLAYER_SWING had not fired for this target yet)
+	--   waitStale    a stamp existed but was older than the forward window
+	--   waitPlate    a fresh stamp existed but pinned to a different plate
+	--   waitKind     a fresh stamp on this plate existed for a different hand/type
+	waitNoStamp = 0,
+	waitStale = 0,
+	waitPlate = 0,
+	waitKind = 0,
+	-- Pet-target identification: admissions through the pet interval, pettarget
+	-- comparisons the client refused, and name-fallback matches after a refusal.
+	petAdmitted = 0,
+	petRefused = 0,
+	petNameFallback = 0,
+	-- UNIT_COMBAT victim tokens as reported, so a report shows whether hits arrive
+	-- as nameplateN, target, pettarget or something the plate lookup cannot use.
+	units = {},
 	-- Which UNIT_COMBAT actions the client actually sends, and how often. Without an attacker
 	-- field, the action is the only plain evidence of which admission path a hit belongs to.
 	actions = {},
@@ -396,6 +438,13 @@ local function countDrop(reason)
 end
 NameplateSCT.countDrop = countDrop
 
+---@param reason string?
+---@return string
+function NameplateSCT:FormatDropReason(reason)
+	if not reason then return "" end
+	return (L and rawget(L, reason)) or tostring(reason)
+end
+
 ------------
 -- LOCALS --
 ------------
@@ -420,6 +469,11 @@ local animationValues = {
 	["arc"] = L["Arc"],
 	["sway"] = L["Sway"],
 	["wave"] = L["Wave"],
+	["zoom"] = L["Zoom"],
+	["bounce"] = L["Bounce"],
+	["drift"] = L["Drift"],
+	["shake"] = L["Shake"],
+	["jackpot"] = L["Jackpot"],
 	["classic"] = L["Classic"],
 	["classicnumbers"] = L["ClassicNumbers"],
 	["disabled"] = L["Disabled"]
@@ -564,6 +618,16 @@ local defaults = {
 			animationspeed = 1,
 			fireworksRadius = 100,
 			fireworksDuration = 1,
+			classicSpacingScale = 0.8,
+			-- Travel bounds live here, in the fallback constants, and in the slider ranges.
+			verticalDistance = 75,
+			classicDistance = 32,
+			arcSweep = 30,
+			swayWidth = 18,
+			waveWidth = 22,
+			fireworksTravel = 115,
+			rainfallFall = 75,
+			fountainSpread = 1,
 		},
 
 		animationsPersonal = {
@@ -596,6 +660,7 @@ local defaults = {
 		showMisses = true,
 		-- Blizzard also draws nameplate damage numbers; leave both on and they double up.
 		hideBlizzardFCT = true,
+		showWhatsNew = true,
 
 		useOffTargetAppearance = true,
 		displayOffTargetText = true,
@@ -643,6 +708,11 @@ end
 local SMALL_HIT_EXPIRY_WINDOW = 30
 local SMALL_HIT_MULTIPIER = 0.5
 
+-- Fallback travel distances: used when a profile predates the travel settings, and as
+-- the LibAnimate registration defaults (defaultDistance below). Live values come from
+-- the profile leaves. The bounds (vertical 20-200, classic 10-100) are declared in the
+-- defaults table, mirrored by the travel sliders on the dashboard and Animations page,
+-- and clamped at read here: change all three together or the slider lies.
 local ANIMATION_VERTICAL_DISTANCE = 75
 -- ClassicFCT's classic preset scrolls straight up: same distance knob style as the vertical
 -- styles, but linear and over the Animation speed setting.
@@ -653,109 +723,6 @@ function NameplateSCT:RegisterLibAnimateStyles()
 	if not libAnimate then return end
 
 	local specs = {
-		nsctClassicNumbersNormal = {
-			type = "entrance",
-			defaultDuration = 1.0,
-			defaultDistance = ANIMATION_VERTICAL_DISTANCE,
-			keyframes = {
-				{ progress = 0.0, translateY = 0.0, scale = 0.85, alpha = 0.0, easing = "easeOutQuad" },
-				{ progress = 0.2, translateY = 0.38, scale = 1.0, alpha = 1.0, easing = "easeOutQuad" },
-				{ progress = 0.72, translateY = 0.88, scale = 1.0, alpha = 1.0, easing = "easeInQuad" },
-				{ progress = 1.0, translateY = 1.0, scale = 0.95, alpha = 0.0 },
-			},
-		},
-		nsctClassicNumbersCrit = {
-			type = "entrance",
-			defaultDuration = 1.0,
-			defaultDistance = ANIMATION_VERTICAL_DISTANCE,
-			keyframes = {
-				{ progress = 0.0, translateY = 0.0, scale = 0.6, alpha = 0.0, easing = "easeOutBack" },
-				{ progress = 0.18, translateY = 0.12, scale = 1.25, alpha = 1.0, easing = "easeOutQuad" },
-				{ progress = 0.35, translateY = 0.18, scale = 1.0, alpha = 1.0, easing = "linear" },
-				{ progress = 0.72, translateY = 0.25, scale = 1.0, alpha = 1.0, easing = "easeInQuad" },
-				{ progress = 1.0, translateY = 0.32, scale = 0.9, alpha = 0.0 },
-			},
-		},
-		nsctClassicRise = {
-			type = "entrance",
-			defaultDuration = 1.0,
-			defaultDistance = ANIMATION_CLASSIC_DISTANCE,
-			keyframes = {
-				{ progress = 0.0, translateY = 0.0, alpha = 0.0, easing = "easeOutQuad" },
-				{ progress = 0.15, translateY = 0.15, alpha = 1.0, easing = "linear" },
-				{ progress = 0.75, translateY = 0.75, alpha = 1.0, easing = "easeInQuad" },
-				{ progress = 1.0, translateY = 1.0, alpha = 0.0 },
-			},
-		},
-		nsctVerticalUp = {
-			type = "entrance",
-			defaultDuration = 1.0,
-			defaultDistance = ANIMATION_VERTICAL_DISTANCE,
-			keyframes = {
-				{ progress = 0.0, translateY = 0.0, alpha = 0.0, easing = "easeOutCubic" },
-				{ progress = 0.12, translateY = 0.25, alpha = 1.0, easing = "easeOutCubic" },
-				{ progress = 0.72, translateY = 0.9, alpha = 1.0, easing = "easeInQuad" },
-				{ progress = 1.0, translateY = 1.0, alpha = 0.0 },
-			},
-		},
-		nsctVerticalUpCrit = {
-			type = "entrance",
-			defaultDuration = 1.0,
-			defaultDistance = ANIMATION_VERTICAL_DISTANCE,
-			keyframes = {
-				{ progress = 0.0, translateY = 0.0, scale = 0.65, alpha = 0.0, easing = "easeOutBack" },
-				{ progress = 0.16, translateY = 0.28, scale = 1.25, alpha = 1.0, easing = "easeOutCubic" },
-				{ progress = 0.34, translateY = 0.52, scale = 1.0, alpha = 1.0, easing = "easeOutCubic" },
-				{ progress = 0.72, translateY = 0.9, scale = 1.0, alpha = 1.0, easing = "easeInQuad" },
-				{ progress = 1.0, translateY = 1.0, scale = 0.92, alpha = 0.0 },
-			},
-		},
-		nsctVerticalDown = {
-			type = "entrance",
-			defaultDuration = 1.0,
-			defaultDistance = ANIMATION_VERTICAL_DISTANCE,
-			keyframes = {
-				{ progress = 0.0, translateY = 0.0, alpha = 0.0, easing = "easeOutCubic" },
-				{ progress = 0.12, translateY = -0.25, alpha = 1.0, easing = "easeOutCubic" },
-				{ progress = 0.72, translateY = -0.9, alpha = 1.0, easing = "easeInQuad" },
-				{ progress = 1.0, translateY = -1.0, alpha = 0.0 },
-			},
-		},
-		nsctVerticalDownCrit = {
-			type = "entrance",
-			defaultDuration = 1.0,
-			defaultDistance = ANIMATION_VERTICAL_DISTANCE,
-			keyframes = {
-				{ progress = 0.0, translateY = 0.0, scale = 0.65, alpha = 0.0, easing = "easeOutBack" },
-				{ progress = 0.16, translateY = -0.28, scale = 1.25, alpha = 1.0, easing = "easeOutCubic" },
-				{ progress = 0.34, translateY = -0.52, scale = 1.0, alpha = 1.0, easing = "easeOutCubic" },
-				{ progress = 0.72, translateY = -0.9, scale = 1.0, alpha = 1.0, easing = "easeInQuad" },
-				{ progress = 1.0, translateY = -1.0, scale = 0.92, alpha = 0.0 },
-			},
-		},
-		nsctRainfall = {
-			type = "entrance",
-			defaultDuration = 1.0,
-			defaultDistance = ANIMATION_VERTICAL_DISTANCE,
-			keyframes = {
-				{ progress = 0.0, translateY = 0.0, alpha = 0.0, easing = "easeOutQuad" },
-				{ progress = 0.15, translateY = -0.18, alpha = 1.0, easing = "easeInQuad" },
-				{ progress = 0.75, translateY = -0.82, alpha = 1.0, easing = "easeInQuad" },
-				{ progress = 1.0, translateY = -1.0, alpha = 0.0 },
-			},
-		},
-		nsctRainfallCrit = {
-			type = "entrance",
-			defaultDuration = 1.0,
-			defaultDistance = ANIMATION_VERTICAL_DISTANCE,
-			keyframes = {
-				{ progress = 0.0, translateY = 0.0, scale = 0.65, alpha = 0.0, easing = "easeOutBack" },
-				{ progress = 0.16, translateY = -0.2, scale = 1.25, alpha = 1.0, easing = "easeInQuad" },
-				{ progress = 0.35, translateY = -0.4, scale = 1.0, alpha = 1.0, easing = "easeInQuad" },
-				{ progress = 0.75, translateY = -0.82, scale = 1.0, alpha = 1.0, easing = "easeInQuad" },
-				{ progress = 1.0, translateY = -1.0, scale = 0.92, alpha = 0.0 },
-			},
-		},
 		nsctUiWindowIn = {
 			type = "entrance",
 			defaultDuration = 0.18,
@@ -803,6 +770,59 @@ function NameplateSCT:RegisterLibAnimateStyles()
 		},
 	}
 
+	-- Icon pop: scale-only twin sampled from powSizing (see CritPopScalePoints).
+	local popKeyframes = {}
+	for index, point in ipairs(self:CritPopScalePoints()) do
+		popKeyframes[index] = { progress = point.progress, scale = point.scale, alpha = 1.0, easing = point.easing }
+	end
+	specs.nsctCritPopScale = {
+		type = "entrance",
+		defaultDuration = 1.0,
+		defaultDistance = 0,
+		keyframes = popKeyframes,
+	}
+
+	-- Combat bases: densely sampled from the legacy trajectories (see
+	-- SampledAnimationSpecs for why sampling, not named easings, is exact here).
+	for name, def in pairs(self:SampledAnimationSpecs()) do
+		specs[name] = def
+	end
+
+	-- Crit twins: the same curves with the scale pop merged in. ClassicNumbersCrit is
+	-- its own sampled base (the legacy crit does not rise) and gets the merge directly.
+	local critBases = {
+		nsctVerticalUp = "nsctVerticalUpCrit",
+		nsctVerticalDown = "nsctVerticalDownCrit",
+		nsctClassicRise = "nsctClassicRiseCrit",
+		nsctRainfall = "nsctRainfallCrit",
+		nsctZoomIn = "nsctZoomInCrit",
+		nsctBounceIn = "nsctBounceInCrit",
+		nsctDriftUp = "nsctDriftUpCrit",
+		nsctShake = "nsctShakeCrit",
+		nsctJackpot = "nsctJackpotCrit",
+	}
+	for baseName, critName in pairs(critBases) do
+		local base = specs[baseName]
+		specs[critName] = {
+			type = base.type,
+			defaultDuration = base.defaultDuration,
+			defaultDistance = base.defaultDistance,
+			keyframes = self:CritPopKeyframes(base.keyframes),
+		}
+	end
+	for _, prefix in ipairs({ "nsctArc", "nsctSway", "nsctWave" }) do
+		for _, side in ipairs({ "Left", "Right" }) do
+			local base = specs[prefix .. side]
+			specs[prefix .. side .. "Crit"] = {
+				type = base.type,
+				defaultDuration = base.defaultDuration,
+				defaultDistance = base.defaultDistance,
+				keyframes = self:CritPopKeyframes(base.keyframes),
+			}
+		end
+	end
+	specs.nsctClassicNumbersCrit.keyframes = self:CritPopKeyframes(specs.nsctClassicNumbersCrit.keyframes)
+
 	for name, def in pairs(specs) do
 		if not libAnimate:GetAnimationInfo(name) then
 			libAnimate:RegisterAnimation(name, def)
@@ -810,8 +830,6 @@ function NameplateSCT:RegisterLibAnimateStyles()
 	end
 end
 
-NameplateSCT:RegisterLibAnimateStyles()
--- Lateral travel for the styles that rise like the vertical style and also move sideways.
 local ANIMATION_ARC_SWEEP = 30
 local ANIMATION_SWAY_WIDTH = 18
 local ANIMATION_WAVE_WIDTH = 22
@@ -832,6 +850,344 @@ local ANIMATION_RAINFALL_Y_MIN = 50
 local ANIMATION_RAINFALL_Y_MAX = 100
 local ANIMATION_RAINFALL_Y_START_MIN = 5
 local ANIMATION_RAINFALL_Y_START_MAX = 15
+
+-- The crit scale timeline: powSizing sampled densely over its first-sixth window
+-- (OutQuint up to 2.0, InQuint back to 1.0 — including its small step at the join,
+-- which faithful sampling keeps), then the retained settle overshoot. Fractions are
+-- relative to the final height, so nothing is measured (see the merge comment below
+-- for why measuring a possibly-secret amount is unsafe).
+function NameplateSCT:CritPopScalePoints()
+	local function powScaleAt(q)
+		if q <= 0 then return 0.5 end
+		if q >= 1 then return 1 end
+		if q < 0.5 then
+			local t = q * 2
+			return 0.5 + 1.5 * (1 - (1 - t) ^ 5)
+		end
+		return 2 - q ^ 5
+	end
+
+	local points = {}
+	for _, q in ipairs({ 0, 0.1, 0.2, 0.3, 0.4, 0.49, 0.5, 0.51, 0.6, 0.7, 0.8, 0.9, 1 }) do
+		points[#points + 1] = { progress = q / 6, scale = powScaleAt(q) }
+	end
+	-- Retained intentional deviation: the settle overshoot after the pop lands
+	-- (1.0 -> 0.92 -> 1.04 -> 1.0 across progress 1/6..0.30, easeOutBack segments).
+	points[#points].easing = "easeOutBack"
+	points[#points + 1] = { progress = 0.20, scale = 0.92, easing = "easeOutBack" }
+	points[#points + 1] = { progress = 0.26, scale = 1.04, easing = "easeOutCubic" }
+	points[#points + 1] = { progress = 0.30, scale = 1.0 }
+	points[#points + 1] = { progress = 1.0, scale = 1.0 }
+	return points
+end
+-- Merge the crit scale pop into a style's keyframes. The legacy pop (powSizing) scaled
+-- text height 0.5 -> 2.0 -> 1.0 over the first sixth of the duration; scale fractions
+-- reproduce that shape relative to the final height without measuring anything (a
+-- secret amount's measured height must never feed arithmetic), and the easeOutBack
+-- settle 2.0 -> 0.92 -> 1.04 -> 1.0 is the overshoot the old curve only touched at its
+-- join. Inside the pop region (progress < 0.3) base translate/alpha values are linearly
+-- re-sampled at the union breakpoints, and segments starting at pop breakpoints carry
+-- the pop easings (easeOutCubic/easeOutBack) for every property; outside the pop region
+-- the original breakpoints and easings survive untouched.
+function NameplateSCT:CritPopKeyframes(baseKfs)
+	local scalePoints = self:CritPopScalePoints()
+
+	local function sampleAt(points, field, fallback, p)
+		if p <= points[1].progress then
+			local first = points[1][field]
+			return first ~= nil and first or fallback
+		end
+		for i = 2, #points do
+			if p <= points[i].progress then
+				local a, b = points[i - 1], points[i]
+				local span = b.progress - a.progress
+				local t = span > 0 and (p - a.progress) / span or 0
+				local va = a[field] ~= nil and a[field] or fallback
+				local vb = b[field] ~= nil and b[field] or fallback
+				return va + (vb - va) * t
+			end
+		end
+		local last = points[#points][field]
+		return last ~= nil and last or fallback
+	end
+
+	local function pointAt(points, p)
+		for i = 1, #points do
+			if math.abs(points[i].progress - p) < 0.000001 then return points[i] end
+		end
+		return nil
+	end
+
+	local progresses = {}
+	local function addProgress(p)
+		for i = 1, #progresses do
+			if math.abs(progresses[i] - p) < 0.000001 then return end
+		end
+		progresses[#progresses + 1] = p
+	end
+	for _, kf in ipairs(baseKfs) do addProgress(kf.progress) end
+	for _, sp in ipairs(scalePoints) do addProgress(sp.progress) end
+	table.sort(progresses)
+
+	local merged = {}
+	for index, p in ipairs(progresses) do
+		local scaleKf = pointAt(scalePoints, p)
+		local baseKf = pointAt(baseKfs, p)
+		merged[index] = {
+			progress = p,
+			translateX = sampleAt(baseKfs, "translateX", 0, p),
+			translateY = sampleAt(baseKfs, "translateY", 0, p),
+			alpha = sampleAt(baseKfs, "alpha", 1, p),
+			scale = sampleAt(scalePoints, "scale", 1, p),
+			easing = (scaleKf and scaleKf.easing) or (baseKf and baseKf.easing),
+		}
+	end
+	return merged
+end
+
+-- Arc/sway/wave as LibAnimate definitions, sampled from the legacy trajectories in
+-- Shared sampling helpers for the shape builder and the full sampled catalogue:
+-- ONE definition each, so the two builders can never drift apart (they previously
+-- carried byte-identical copies). Built per call from the live profile (cold paths
+-- only: registration and slider refresh), never on the combat hot path.
+function NameplateSCT:SamplingHelpers()
+	local animations = self.db and self.db.profile and self.db.profile.animations
+
+	---@param fallback number
+	---@param lo number
+	---@param hi number
+	---@return number
+	local function clamped(key, fallback, lo, hi)
+		local value = tonumber(animations and animations[key]) or fallback
+		if value < lo then value = lo end
+		if value > hi then value = hi end
+		return value
+	end
+
+	-- Alpha curves, normalized (profile alpha rides on the parent frame for LibAnimate
+	-- styles, exactly as the legacy branch multiplied startAlpha). InExpo form:
+	-- 1 - 2^(10(p-1)), still ~0.88 at 70% through, then falling away.
+	local function alphaInExpo(p)
+		if p >= 1 then return 0 end
+		if p <= 0 then return 1 end
+		return math.max(0, 1 - 2 ^ (10 * (p - 1)))
+	end
+	-- ClassicNumbers legacy alpha: OutQuint up over the first 30%, then InExpo — with
+	-- the legacy branch's own small step at the junction kept (sampled, not smoothed).
+	local function alphaClassicNumbers(p)
+		if p < 0.3 then
+			local t = p / 0.3
+			return 1 - (1 - t) ^ 5
+		end
+		return alphaInExpo(p)
+	end
+
+	-- 32 uniform segments: piecewise-linear error stays under ~0.5px at travel 200
+	-- even for the steepest curve (wave sine; the quadratic rises are ~0.2px). The
+	-- driver applies ONE easing per segment to every property, which is why values
+	-- are sampled with linear segments instead of naming per-property easings.
+	local function samplePoints(extra)
+		local points = {}
+		for i = 0, 32 do points[#points + 1] = i / 32 end
+		if extra then points[#points + 1] = extra end
+		table.sort(points)
+		return points
+	end
+
+	local function build(points, txOf, tyOf, alphaOf)
+		local keyframes = {}
+		for index, p in ipairs(points) do
+			keyframes[index] = {
+				progress = p,
+				translateX = txOf(p),
+				translateY = tyOf(p),
+				alpha = alphaOf(p),
+			}
+		end
+		return keyframes
+	end
+
+	local function definition(keyframes, distance)
+		return {
+			type = "entrance",
+			defaultDuration = 1.0,
+			defaultDistance = distance or ANIMATION_VERTICAL_DISTANCE,
+			keyframes = keyframes,
+		}
+	end
+
+	local function missVariant(keyframes)
+		local held = {}
+		for index, kf in ipairs(keyframes) do
+			local copy = {}
+			for key, value in pairs(kf) do copy[key] = value end
+			copy.alpha = 1.0
+			held[index] = copy
+		end
+		return held
+	end
+
+	return {
+		clamped = clamped,
+		alphaInExpo = alphaInExpo,
+		alphaClassicNumbers = alphaClassicNumbers,
+		samplePoints = samplePoints,
+		uniformPoints = samplePoints(),
+		build = build,
+		definition = definition,
+		missVariant = missVariant,
+	}
+end
+-- Sampled combat bases for every LibAnimate style: dense linear segments sampled
+-- from the legacy trajectories in AnimationOnUpdate (see SamplingHelpers for the
+-- shared curve helpers and why sampling beats named easings here).
+function NameplateSCT:SampledAnimationSpecs()
+	local H = self:SamplingHelpers()
+	local alphaInExpo = H.alphaInExpo
+	local alphaClassicNumbers = H.alphaClassicNumbers
+	local samplePoints = H.samplePoints
+	local build = H.build
+	local definition = H.definition
+	local missVariant = H.missVariant
+
+
+	local zero = function() return 0 end
+	local specs = {}
+	local uniform = samplePoints()
+	local function add(name, txOf, tyOf, alphaOf, points, distance)
+		specs[name] = definition(build(points or uniform, txOf, tyOf, alphaOf), distance)
+	end
+
+	add("nsctVerticalUp", zero, function(p) return p * p end, alphaInExpo)
+	add("nsctVerticalDown", zero, function(p) return -p * p end, alphaInExpo)
+	add("nsctClassicRise", zero, function(p) return p end, alphaInExpo, nil, ANIMATION_CLASSIC_DISTANCE)
+	add("nsctClassicNumbersNormal", zero, function(p) return 1 - (1 - p) ^ 2 end,
+		alphaClassicNumbers, samplePoints(0.3))
+	-- Legacy crit branch does not rise at all (y = lane only) — sampled as such.
+	add("nsctClassicNumbersCrit", zero, zero, alphaClassicNumbers, samplePoints(0.3))
+	add("nsctRainfall", zero, function(p) return -p * p end, alphaInExpo)
+
+	-- Arc/sway/wave (bases + miss holds) come from the shape builder, shared with the
+	-- live refresh path so registration and refresh can never drift apart.
+	for name, def in pairs(self:ShapeAnimationSpecs()) do
+		specs[name] = def
+	end
+
+	-- Zoom/Bounce: catalogue fractions/easings copied verbatim from Animations.lua
+	-- (zoomIn, bounceIn), with only the appended rise+late-fade segments marked below.
+	-- Catalogue zoomIn is scale+alpha only; translateY and the 0.72 fade keyframe are
+	-- the appended standard lifetime every other style carries.
+	specs.nsctZoomIn = definition({
+		{ progress = 0.0, scale = 0.3, translateY = 0.0, alpha = 0.0 },
+		{ progress = 0.5, alpha = 1.0, translateY = 0.25 },
+		{ progress = 0.72, scale = 1.0, translateY = 0.55, alpha = 1.0, easing = "easeInQuad" },
+		{ progress = 1.0, scale = 1.0, translateY = 1.0, alpha = 0.0 },
+	})
+	-- Catalogue bounceIn has no translate channel at all, so it cannot carry the rise
+	-- every style shares; translateY is the minimal adaptation (drop-in 0.35 -> 0 over
+	-- the bounce, then the appended rise to 1.0 with the late fade). Scale fractions,
+	-- alpha defaults and cubic-bezier easings are the catalogue's, copied.
+	specs.nsctBounceIn = definition({
+		{ progress = 0.0, scale = 0.3, alpha = 0.0, translateY = 0.35, easing = { 0.215, 0.61, 0.355, 1 } },
+		{ progress = 0.2, scale = 1.1, translateY = 0.08, easing = { 0.215, 0.61, 0.355, 1 } },
+		{ progress = 0.4, scale = 0.9, translateY = 0.0, easing = { 0.215, 0.61, 0.355, 1 } },
+		{ progress = 0.6, scale = 1.03, alpha = 1.0, translateY = 0.0, easing = { 0.215, 0.61, 0.355, 1 } },
+		{ progress = 0.8, scale = 0.97, translateY = 0.15, easing = { 0.215, 0.61, 0.355, 1 } },
+		{ progress = 1.0, scale = 1.0, translateY = 1.0, alpha = 0.0 },
+	})
+	-- Drift: catalogue fadeInUp copied (translateY -1 -> 0, alpha 0 -> 1 linear over the
+	-- run), with the standard late fade appended (0.72 keyframe interpolated + final fade).
+	specs.nsctDriftUp = definition({
+		{ progress = 0.0, translateY = -1.0, alpha = 0.0 },
+		{ progress = 0.72, translateY = -0.28, alpha = 1.0, easing = "easeInQuad" },
+		{ progress = 1.0, translateY = 0.0, alpha = 0.0 },
+	})
+	-- Shake: symmetric sampled oscillation (no direction needed — shake is inherently
+	-- centred, matching the legacy commented deflection/numShakes design), slight rise.
+	specs.nsctShake = definition(build(uniform,
+		function(p) return 0.2 * math.sin(p * math.pi * 6) * (1 - p) end,
+		function(p) return 0.3 * p * p end, alphaInExpo))
+	-- Jackpot: catalogue jackInTheBox copied verbatim — it uses only scale/alpha, the
+	-- exact properties the driver supports (no rotation field exists in the def) —
+	-- with the standard late fade appended (0.72 keyframe + final alpha 0).
+	specs.nsctJackpot = definition({
+		{ progress = 0.0, scale = 0.1, alpha = 0.0 },
+		{ progress = 0.5, scale = 1.05 },
+		{ progress = 0.7, scale = 0.95 },
+		{ progress = 0.72, scale = 1.0, alpha = 1.0 },
+		{ progress = 1.0, scale = 1.0, alpha = 0.0 },
+	})
+
+	-- Miss hold variants: identical sampled/catalogue motion, alpha held at 1.0 (the
+	-- chain's fadeOut owns the terminal fade; the sampled InExpo curve is ~1 until late
+	-- anyway). Classic families are excluded by design (see Animate dispatch).
+	for _, baseName in ipairs({ "nsctVerticalUp", "nsctVerticalDown", "nsctRainfall",
+		"nsctZoomIn", "nsctBounceIn",
+		"nsctDriftUp", "nsctShake", "nsctJackpot" }) do
+		local base = specs[baseName]
+		if base then
+			specs[baseName .. "Miss"] = definition(missVariant(base.keyframes), base.defaultDistance)
+		end
+	end
+
+
+	return specs
+end
+
+
+-- Shape-only builder (arc/sway/wave bases + miss holds), constructed from the live
+-- leaves. Kept separate from SampledAnimationSpecs so a slider refresh builds ONLY
+-- these 12 definitions instead of the whole sampled catalogue (~30 definitions);
+-- full-catalogue registration merges this view in (see SampledAnimationSpecs).
+function NameplateSCT:ShapeAnimationSpecs()
+	local H = self:SamplingHelpers()
+	local vert = H.clamped("verticalDistance", ANIMATION_VERTICAL_DISTANCE, 20, 200)
+	local arcFrac = H.clamped("arcSweep", ANIMATION_ARC_SWEEP, 0, 120) / vert
+	local swayFrac = H.clamped("swayWidth", ANIMATION_SWAY_WIDTH, 0, 80) / vert
+	local waveFrac = H.clamped("waveWidth", ANIMATION_WAVE_WIDTH, 0, 80) / vert
+
+	local specs = {}
+	local function addStyle(prefix, txOf)
+		for _, side in ipairs({ { "Left", -1 }, { "Right", 1 } }) do
+			local sign = side[2] --[[@as number]]
+			local keyframes = H.build(H.uniformPoints,
+				function(p) return sign * txOf(p) end,
+				function(p) return p * p end,
+				H.alphaInExpo)
+			specs[prefix .. side[1]] = H.definition(keyframes)
+			specs[prefix .. side[1] .. "Miss"] = H.definition(H.missVariant(keyframes))
+		end
+	end
+
+	addStyle("nsctArc", function(p) return arcFrac * (1 - (1 - p) ^ 5) end)
+	addStyle("nsctSway", function(p) return swayFrac * math.sin(p * math.pi) end)
+	addStyle("nsctWave", function(p) return waveFrac * math.sin(p * math.pi * 2.5) * (1 - p * ANIMATION_WAVE_DECAY) end)
+
+	return specs
+end
+-- Re-register the shape styles from the live leaves. RegisterAnimation overwrites the
+-- stored definition unconditionally, and running animations keep the keyframe table
+-- they captured at Animate() time, so fresh tables here cannot disturb numbers already
+-- on screen. Called once the DB exists and again whenever a travel/shape slider
+-- commits, which is what makes those sliders live instead of reload-only.
+function NameplateSCT:RefreshShapeAnimations()
+	local libAnimate = self.libAnimate
+	if not libAnimate then return end
+	for name, def in pairs(self:ShapeAnimationSpecs()) do
+		libAnimate:RegisterAnimation(name, def)
+		if name:sub(-4) ~= "Miss" then
+			libAnimate:RegisterAnimation(name .. "Crit", {
+				type = def.type,
+				defaultDuration = def.defaultDuration,
+				defaultDistance = def.defaultDistance,
+				keyframes = self:CritPopKeyframes(def.keyframes),
+			})
+		end
+	end
+end
+NameplateSCT:RegisterLibAnimateStyles()
+
+
 
 if not SCHOOL_MASK_PHYSICAL then -- XXX 9.1 PTR Support
 	SCHOOL_MASK_PHYSICAL = Enum.Damageclass.MaskPhysical
@@ -1082,18 +1438,10 @@ local function getFontString()
 	else
 		frameCounter = frameCounter + 1
 		fontStringFrame = CreateFrame("Frame", nil, UIParent)
-		fontStringFrame:SetSize(1, 1)
 		fontStringFrame:SetFrameStrata(NameplateSCT:GetStrata(NameplateSCT.db.profile.strata.target))
 		fontStringFrame:SetFrameLevel(frameCounter)
 		fontString = fontStringFrame:CreateFontString() --[[@as NameplateSCTFontString]]
 		fontString:SetParent(fontStringFrame)
-	end
-
-	local parentFrame = fontString:GetParent()
-	if parentFrame then
-		parentFrame:SetScale(1)
-		parentFrame:SetAlpha(1)
-		parentFrame:Show()
 	end
 
 	fontString:SetFont(getFontPath(NameplateSCT.db.profile.font), 15, NameplateSCT.db.profile.fontFlag)
@@ -1141,14 +1489,46 @@ end
 
 ---@param fontString NameplateSCTFontString
 local function recycleFontString(fontString)
-	if fontString.usesLibAnimate and NameplateSCT.libAnimate then
-		local parent = fontString:GetParent()
-		if parent then
-			NameplateSCT.libAnimate:Stop(parent)
-			parent:SetScale(1)
-			parent:SetAlpha(1)
-			parent:ClearAllPoints()
+	-- Preview FontStrings belong to the settings window, never the combat pool: stop
+	-- and park them in place for the next loop spawn instead of pooling them.
+	if fontString.preview then
+		if NameplateSCT.libAnimate then
+			NameplateSCT.libAnimate:Stop(fontString)
 		end
+		fontString:SetAlpha(0)
+		fontString:Hide()
+		animating[fontString] = nil
+		randomOffset.x[fontString] = nil
+		randomOffset.y[fontString] = nil
+		fontString.usesLibAnimate = nil
+		fontString.critScaled = nil
+		fontString.animDelay = nil
+		fontString.nsctKind = nil
+		fontString.missBaseX = nil
+		fontString.missBaseY = nil
+		fontString.missEndX = nil
+		fontString.missEndY = nil
+		fontString.missToken = nil
+		fontString.pow = nil
+		fontString.parentAlpha = nil
+		fontString.targetCheckedAt = nil
+		fontString.targetValue = nil
+		fontString.deadCheckedAt = nil
+		fontString.deadValue = nil
+		return
+	end
+	if fontString.usesLibAnimate and NameplateSCT.libAnimate then
+		NameplateSCT.libAnimate:Stop(fontString)
+	end
+	if fontString.icon and NameplateSCT.libAnimate then
+		NameplateSCT.libAnimate:Stop(fontString.icon --[[@as Frame]])
+		if fontString.icon.button then
+			NameplateSCT.libAnimate:Stop(fontString.icon.button)
+		end
+	end
+	local parent = fontString:GetParent()
+	if parent then
+		parent:SetAlpha(1)
 	end
 
 	fontString:SetAlpha(0)
@@ -1181,10 +1561,19 @@ local function recycleFontString(fontString)
 	fontString.classicLaneX = nil
 	fontString.classicLaneY = nil
 	fontString.classicCrit = nil
+	fontString.critScaled = nil
+	fontString.animDelay = nil
+	fontString.nsctKind = nil
+	fontString.missBaseX = nil
+	fontString.missBaseY = nil
+	fontString.missEndX = nil
+	fontString.missEndY = nil
+	fontString.missToken = nil
 	fontString.usesLibAnimate = nil
 	fontString.classicBaseX = nil
 	fontString.classicBaseY = nil
 	fontString.classicSpawnOrder = nil
+	fontString.parentAlpha = nil
 	fontString.targetCheckedAt = nil
 	fontString.targetValue = nil
 	fontString.deadCheckedAt = nil
@@ -1517,24 +1906,31 @@ end
 --- Whether the client can still draw its own numbers, read from the client rather than from
 --- our own write. A dashboard that trusts the write is how 1.64 reported green while Blizzard
 --- kept drawing: the CVar read "0" and nothing consulted it.
----@return boolean stopped, string reason
+---@return boolean stopped, string reason, string localizedReason
 function NameplateSCT:GetBlizzardFCTStatus()
 	local registered = isCombatTextRegistered()
 	if registered == true then
-		return false, "the client is still drawing its own text"
+		local key = "the client is still drawing its own text"
+		return false, key, (L and rawget(L, key)) or key
 	end
 	local master = readBlizzardCvar(BLIZZARD_FCT_MASTER_CVAR)
 	if master ~= nil and master ~= "0" then
-		return false, BLIZZARD_FCT_MASTER_CVAR .. " still reads " .. tostring(master)
+		local raw = BLIZZARD_FCT_MASTER_CVAR .. " still reads " .. tostring(master)
+		local fmt = L and rawget(L, "%s still reads %s")
+		return false, raw, fmt and fmt:format(BLIZZARD_FCT_MASTER_CVAR, tostring(master)) or raw
 	end
 	local steered, stillOn = self:GetBlizzardFCTState()
 	if stillOn > 0 then
-		return false, stillOn .. " of " .. steered .. " text switches are still on"
+		local raw = stillOn .. " of " .. steered .. " text switches are still on"
+		local fmt = L and rawget(L, "%d of %d text switches are still on")
+		return false, raw, fmt and fmt:format(stillOn, steered) or raw
 	end
 	if registered == nil and master == nil and steered == 0 then
-		return true, "this client has no combat-text switch"
+		local key = "this client has no combat-text switch"
+		return true, key, (L and rawget(L, key)) or key
 	end
-	return true, "Blizzard's combat text is off"
+	local key = "Blizzard's combat text is off"
+	return true, key, (L and rawget(L, key)) or key
 end
 
 -- Addons that draw their own numbers in the same place. If one of these is loaded, "I turned
@@ -1645,6 +2041,20 @@ local function applyDefaultChanges(db, savedVariableName)
 		saved.iconDefaultOff = true
 	end
 
+	-- Melee damage and white auto-attacks are on by default, but a persisted false in an
+	-- existing profile would never reach the default; force both on once.
+	if saved.whiteDefaultOn ~= true then
+		if db.profile.showMeleeDamage ~= true then
+			db.profile.showMeleeDamage = true
+			changed = true
+		end
+		if db.profile.whiteAutoAttacks ~= true then
+			db.profile.whiteAutoAttacks = true
+			changed = true
+		end
+		saved.whiteDefaultOn = true
+	end
+
 	return changed
 end
 
@@ -1676,6 +2086,10 @@ function NameplateSCT:OnInitialize()
 	-- Adjust anything that was edited in the db to be correct
 	self:ConvertDB()
 
+	-- Shape fractions were registered from constants at chunk load; re-register from the
+	-- live travel leaves now that the DB exists.
+	self:RefreshShapeAnimations()
+
 	-- setup chat commands
 	self:RegisterChatCommand("nsct", "OpenMenu")
 
@@ -1689,6 +2103,27 @@ function NameplateSCT:OnInitialize()
 	-- if the addon is turned off in db, turn it off
 	if (self.db.profile.enabled == false) then
 		self:Disable()
+	end
+
+	-- First login on a new version: Settings owns the What's New window. It is scheduled
+	-- a couple of seconds after load so it never fights the login screen, and skipped
+	-- cleanly in combat lockdown (the seen-version write happens inside the popup, so a
+	-- skipped show simply retries next login). whatsNewSeenVersion is a runtime key,
+	-- like lastDiagnostics, and deliberately has no defaults leaf or control.
+	local profile = self.db.profile
+	local metaOk, version = pcall(GetAddOnMetadata or (C_AddOns and C_AddOns.GetAddOnMetadata),
+		"NameplateSCT", "Version")
+	if profile.enabled and profile.showWhatsNew and metaOk and version and version ~= ""
+		and profile.whatsNewSeenVersion ~= version
+		and C_Timer and C_Timer.After then
+		C_Timer.After(2.0, function()
+			if InCombatLockdown and InCombatLockdown() then return end
+			-- Guarded: a popup failure must never break login flow. Seen-version is only
+			-- written after a successful show, so the next login simply retries.
+			if type(NameplateSCT.showWhatsNewPopup) == "function" then
+				pcall(NameplateSCT.showWhatsNewPopup, false)
+			end
+		end)
 	end
 end
 
@@ -1750,6 +2185,14 @@ function NameplateSCT:OnEnable()
 		-- Your own swing, timestamped by the client's swing timer. Without it a white hit on
 		-- your target cannot be told apart from another player's swing on the same mob.
 		pcall(self.RegisterEvent, self, "PLAYER_SWING")
+		-- Mirror Blizzard_SwingTimer, which enables the range check before it ever polls
+		-- IsTargetWithinSwingRange (UpdateRangeCheckRegistration): the poll only answers
+		-- for enabled swing types, and the beat fallback below relies on that answer.
+		if C_SwingTimer and C_SwingTimer.EnableRangeCheck then
+			for swingKind = 0, 2 do
+				pcall(C_SwingTimer.EnableRangeCheck, swingKind, true)
+			end
+		end
 		self:RegisterEvent("START_AUTOREPEAT_SPELL")
 		self:RegisterEvent("STOP_AUTOREPEAT_SPELL")
 		self:RegisterEvent("PLAYER_TARGET_CHANGED")
@@ -1950,14 +2393,30 @@ end
 
 local function AnimationOnUpdate()
 	if (next(animating)) then
+		local now = GetTime()
+		local profile = NameplateSCT.db.profile
+		local targetStrataName = NameplateSCT:GetStrata(profile.strata.target)
+		local offTargetStrataKey = profile.strata.offTarget
+		if profile.modOffTargetStrata then
+			-- Keep off-target text one layer under the target's, whatever the
+			-- explicit off-target setting says.
+			local targetStrataNum = tonumber(profile.strata.target) or 1
+			offTargetStrataKey = math.max(1, targetStrataNum - 1)
+		end
+		local offTargetStrataName = NameplateSCT:GetStrata(offTargetStrataKey)
+		local defaultAlpha = profile.formatting.alpha
+		local useOffTarget = profile.useOffTargetAppearance
+		local offTargetAlpha = profile.offTargetFormatting.alpha
+		local useShadow = profile.textShadow
+		local shadowAlpha = profile.shadow.alpha or 1
+
 		for fontString, _ in pairs(animating) do
-			local now = GetTime()
 			local duration = fontString.animatingDuration
 			local elapsed = now - fontString.animatingStartTime
 			if (not duration) or duration <= 0 or elapsed > duration then
 				-- the animation is over (a zero duration would divide by zero below)
 				recycleFontString(fontString)
-			elseif (fontStringDeadState(fontString, now) and fontString.unit ~= "player")
+			elseif (not fontString.preview and fontStringDeadState(fontString, now) and fontString.unit ~= "player")
 				or not fontString.anchorFrame or not fontString.anchorFrame:IsShown()
 			then
 				recycleFontString(fontString)
@@ -1966,43 +2425,49 @@ local function AnimationOnUpdate()
 					fontString.unit = "player"
 				end
 
-				-- Both queries are restricted on Forever and raise there, so they are cached:
-				-- asking UnitIsUnit/UnitIsDead for every number on every frame was the hottest
-				-- path in the addon.
-				local isTarget = fontStringTargetState(fontString, now)
-
-				-- frame level: only when it actually changes
+				-- Preview samples skip target/dead/strata handling entirely: their stage
+				-- owns placement and layering, the unit caches are combat state they must
+				-- not pollute, and SetFrameStrata on the cell could drop the preview behind
+				-- the window chrome (self-target / modOffTargetStrata profiles).
 				local frame = fontString:GetParent()
-				local strataRequired
-				if isTarget then
-					strataRequired = NameplateSCT:GetStrata(NameplateSCT.db.profile.strata.target)
-				else
-					local offTargetStrata = NameplateSCT.db.profile.strata.offTarget
-					if NameplateSCT.db.profile.modOffTargetStrata then
-						-- Keep off-target text one layer under the target's, whatever the
-						-- explicit off-target setting says.
-						local targetStrata = tonumber(NameplateSCT.db.profile.strata.target) or 1
-						offTargetStrata = math.max(1, targetStrata - 1)
+				local isTarget = false
+				if not fontString.preview then
+					-- Both queries are restricted on Forever and raise there, so they are cached:
+					-- asking UnitIsUnit/UnitIsDead for every number on every frame was the hottest
+					-- path in the addon.
+					isTarget = fontStringTargetState(fontString, now)
+
+					-- frame level: only when it actually changes
+					local strataRequired = isTarget and targetStrataName or offTargetStrataName
+					if fontString.strata ~= strataRequired then
+						frame:SetFrameStrata(strataRequired)
+						fontString.strata = strataRequired
 					end
-					strataRequired = NameplateSCT:GetStrata(offTargetStrata)
-				end
-				if fontString.strata ~= strataRequired then
-					frame:SetFrameStrata(strataRequired)
-					fontString.strata = strataRequired
 				end
 
 				-- alpha
-				local startAlpha = NameplateSCT.db.profile.formatting.alpha
-				if (NameplateSCT.db.profile.useOffTargetAppearance and not isTarget and fontString.unit ~= "player") then
-					startAlpha = NameplateSCT.db.profile.offTargetFormatting.alpha
-				end
+				local startAlpha = (useOffTarget and not isTarget and fontString.unit ~= "player")
+					and offTargetAlpha or defaultAlpha
 
 				local alpha
 				if fontString.usesLibAnimate then
-					fontString:SetAlpha(startAlpha)
+					-- Stagger ghost suppression: during a classic stagger delay the driver has
+					-- already applied kf1 once (faint) and does not reapply during the delay
+					-- (verified in driver source), so holding alpha at 0 here removes the
+					-- ghost until the run starts. Previews never delay, unaffected.
+					if fontString.animDelay and elapsed < fontString.animDelay and not fontString.preview then
+						fontString:SetAlpha(0)
+					end
+					-- Preview numbers parent to their stage cell, not a pooled frame: never
+					-- fade the cell (and its label) with the sample's alpha.
+					if frame and not fontString.preview and fontString.parentAlpha ~= startAlpha then
+						frame:SetAlpha(startAlpha)
+						fontString.parentAlpha = startAlpha
+					end
 					if fontString.shadow then
-						if NameplateSCT.db.profile.textShadow then
-							fontString.shadow:SetAlpha(startAlpha * (NameplateSCT.db.profile.shadow.alpha or 1))
+						if useShadow then
+							local fsAlpha = fontString:GetAlpha() or 1
+							fontString.shadow:SetAlpha(fsAlpha * shadowAlpha)
 						else
 							fontString.shadow:SetAlpha(0)
 						end
@@ -2021,16 +2486,17 @@ local function AnimationOnUpdate()
 					fontString:SetAlpha(alpha)
 					if fontString.shadow then
 						-- The shadow fades with the text, never on its own.
-						if NameplateSCT.db.profile.textShadow then
-							fontString.shadow:SetAlpha(alpha * (NameplateSCT.db.profile.shadow.alpha or 1))
+						if useShadow then
+							fontString.shadow:SetAlpha(alpha * shadowAlpha)
 						else
 							fontString.shadow:SetAlpha(0)
 						end
 					end
 				end
 
-				-- sizing
-				if (not fontString.usesLibAnimate and fontString.pow) then
+				-- sizing (skipped when the LibAnimate crit variant already popped: scale
+				-- keyframes replaced the SetTextHeight curve, see CritPopKeyframes)
+				if (fontString.pow and not fontString.critScaled) then
 					local iconScale = NameplateSCT.db.profile.iconScale
 					local height = fontString.startHeight
 					if (elapsed < fontString.animatingDuration / 6) then
@@ -2061,13 +2527,33 @@ local function AnimationOnUpdate()
 					end
 				end
 
+				-- Crit shadow follows the pop: sync from the FontString's own scale (only
+				-- ever set from plain fractions by LibAnimate, so GetScale stays plain —
+				-- a secret scale would first have to be set from a secret value).
+				if fontString.critScaled and fontString.shadow and elapsed < duration * 0.3 then
+					fontString.shadow:SetScale(fontString:GetScale() or 1)
+				end
+
 				-- position
 				if not fontString.usesLibAnimate then
+					local progress = math.min(math.max(elapsed / duration, 0), 1)
 					local xOffset, yOffset = 0, 0
 					if (fontString.animation == "verticalUp") then
 						xOffset, yOffset = verticalPath(elapsed, fontString.animatingDuration, fontString.distance)
 					elseif (fontString.animation == "verticalDown") then
 						xOffset, yOffset = verticalPath(elapsed, fontString.animatingDuration, -fontString.distance)
+					elseif (fontString.animation == "zoom" or fontString.animation == "bounce") then
+						-- LibAnimate-absent fallback: plain rise (the pop/bounce identity needs
+						-- the library; lifetime and alpha still behave).
+					_, yOffset = verticalPath(elapsed, fontString.animatingDuration, fontString.distance)
+					elseif (fontString.animation == "drift" or fontString.animation == "jackpot") then
+						-- LibAnimate-absent fallback: plain rise (their catalogue identities
+						-- need the library; lifetime and alpha still behave).
+						_, yOffset = verticalPath(elapsed, fontString.animatingDuration, fontString.distance)
+					elseif (fontString.animation == "shake") then
+						-- Fallback-only centred shake at the legacy 15px deflection.
+						xOffset = math.sin(progress * math.pi * 2 * 3) * (1 - progress) * 15
+						_, yOffset = verticalPath(elapsed, fontString.animatingDuration, fontString.distance)
 					elseif (fontString.animation == "fountain") then
 						xOffset, yOffset = arcPath(elapsed, fontString.animatingDuration, fontString.arcXDist, 0,
 							fontString.arcTop, fontString.arcBottom)
@@ -2078,13 +2564,12 @@ local function AnimationOnUpdate()
 					elseif (fontString.animation == "fireworks") then
 						-- Fireworks effect: radiates outward from the configured starting radius circle
 						local angle = fontString.fireworksAngle or (math.random() * 2 * math.pi)
-						local progress = elapsed / fontString.animatingDuration
 						-- Use custom linear() easing function
 						local easedProgress = GetLinearEasing(progress)
 						local distance = (fontString.fireworksDistance or 100) * easedProgress
 
 						-- Get the configured starting radius
-						local startRadius = NameplateSCT.db.profile.animations.fireworksRadius
+						local startRadius = profile.animations.fireworksRadius
 						xOffset = (startRadius + distance) * math.cos(angle)
 						yOffset = (startRadius + distance) * math.sin(angle)
 					elseif (fontString.animation == "arc") then
@@ -2096,24 +2581,19 @@ local function AnimationOnUpdate()
 					elseif (fontString.animation == "sway") then
 						-- Rises while drifting out to one side and back.
 						local direction = fontString.trajectoryDirection or 1
-						local progress = elapsed / fontString.animatingDuration
 						_, yOffset = verticalPath(elapsed, fontString.animatingDuration, fontString.distance)
 						xOffset = direction * math.sin(progress * math.pi) * fontString.swayWidth
 					elseif (fontString.animation == "wave") then
 						-- Rises while oscillating through a couple of lateral passes.
 						local direction = fontString.trajectoryDirection or 1
-						local progress = elapsed / fontString.animatingDuration
 						_, yOffset = verticalPath(elapsed, fontString.animatingDuration, fontString.distance)
 						xOffset = direction * math.sin(progress * math.pi * 2.5) * fontString.waveWidth *
 							(1 - progress * ANIMATION_WAVE_DECAY)
 					elseif (fontString.animation == "classic") then
-						-- ClassicFCT's classic preset: a straight linear rise over the animation.
-						-- The duration is the Animation speed setting, like every other style.
 						xOffset = fontString.classicLaneX or 0
 						yOffset = (fontString.classicLaneY or 0) +
 							fontString.distance * (elapsed / fontString.animatingDuration)
 					elseif (fontString.animation == "classicnumbers") then
-						-- ClassicNumbers preset: unified non-overlapping group per anchor.
 						xOffset = fontString.classicLaneX or 0
 						if fontString.classicCrit then
 							yOffset = fontString.classicLaneY or 0
@@ -2137,18 +2617,18 @@ local function AnimationOnUpdate()
 					else
 						if fontString.unit == "player" then -- player frame
 							fontString:SetPoint("CENTER", fontString.anchorFrame, "CENTER",
-								NameplateSCT.db.profile.xOffsetPersonal + xOffset + randomOffset.x[fontString],
-								NameplateSCT.db.profile.yOffsetPersonal + yOffset + randomOffset.y[fontString]) -- Only allows for adjusting vertical offset
+								profile.xOffsetPersonal + xOffset + randomOffset.x[fontString],
+								profile.yOffsetPersonal + yOffset + randomOffset.y[fontString]) -- Only allows for adjusting vertical offset
 						else                                                                 -- nameplate frames
 							fontString:SetPoint("CENTER", fontString.anchorFrame, "CENTER",
-								NameplateSCT.db.profile.xOffset + xOffset + randomOffset.x[fontString],
-								NameplateSCT.db.profile.yOffset + yOffset + randomOffset.y[fontString])
+								profile.xOffset + xOffset + randomOffset.x[fontString],
+								profile.yOffset + yOffset + randomOffset.y[fontString])
 						end
 					end
 				end
 			end
 		end
-		if MSQ and NameplateSCT.db.profile.enableMSQ and NameplateSCT.db.profile.showIcon and NameplateSCT.frame.MSQGroup then
+		if MSQ and profile.enableMSQ and profile.showIcon and NameplateSCT.frame.MSQGroup then
 			NameplateSCT.frame.MSQGroup:ReSkin()
 		end
 	else
@@ -2159,43 +2639,61 @@ end
 
 local arcDirection = 1
 
+NameplateSCT.classicGroupScratch = NameplateSCT.classicGroupScratch or {}
+---@param a NameplateSCTFontString
+---@param b NameplateSCTFontString
+---@return boolean
+NameplateSCT.classicSortDesc = NameplateSCT.classicSortDesc or function(a, b)
+	return (a.classicSpawnOrder or 0) > (b.classicSpawnOrder or 0)
+end
+NameplateSCT.libAnimateOpts = NameplateSCT.libAnimateOpts or {
+	anchorPoint = "CENTER",
+	anchorRelativePoint = "CENTER",
+}
+
 ---@param anchorFrame any
 ---@param style string
 ---@param newFontString NameplateSCTFontString?
 function NameplateSCT:LayoutClassicGroup(anchorFrame, style, newFontString)
 	if not anchorFrame then return end
 
-	---@type NameplateSCTFontString[]
-	local group = {}
+	local group = self.classicGroupScratch
+	if not group then
+		group = {}
+		self.classicGroupScratch = group
+	end
+	local countTotal = 0
 	for activeFs, _ in pairs(animating) do
 		if activeFs.anchorFrame == anchorFrame and activeFs.animation == style then
-			group[#group + 1] = activeFs
+			countTotal = countTotal + 1
+			group[countTotal] = activeFs
 		end
 	end
-	if #group == 0 then return end
+	if countTotal == 0 then return end
 
-	table.sort(group, function(a, b)
-		return (a.classicSpawnOrder or 0) > (b.classicSpawnOrder or 0)
-	end)
-
-	local function plainSize(fs)
-		local fontSize = tonumber(fs.NSCTFontSize) or 20
-		local startHeight = tonumber(fs.startHeight) or 20
-		return math.max(fontSize, startHeight)
+	if countTotal > 1 then
+		table.sort(group, self.classicSortDesc)
 	end
 
+	local libAnimate = self.libAnimate
 	if style == "classicnumbers" then
 		local MAX_COLS = 3
+		-- Horizontal step scale for the unified grid (row step unchanged). A missing
+		-- leaf (saved variables from before the setting existed) falls back to the
+		-- 0.8 shipping default, not to the unscaled step.
+		local spacingScale = (self.db and self.db.profile.animations
+			and self.db.profile.animations.classicSpacingScale) or 0.8
 		local rowY = 0
-		for rowStart = 1, #group, MAX_COLS do
-			local rowEnd = math.min(rowStart + MAX_COLS - 1, #group)
+		for rowStart = 1, countTotal, MAX_COLS do
+			local rowEnd = math.min(rowStart + MAX_COLS - 1, countTotal)
 			local count = rowEnd - rowStart + 1
 			local maxSize = 20
 			for i = rowStart, rowEnd do
-				local sz = plainSize(group[i])
+				local fs = group[i]
+				local sz = math.max(tonumber(fs.NSCTFontSize) or 20, tonumber(fs.startHeight) or 20)
 				if sz > maxSize then maxSize = sz end
 			end
-			local colStep = math.max(68, maxSize * 3.2)
+			local colStep = math.max(68, maxSize * 3.2) * spacingScale
 			local rowStep = math.max(28, maxSize * 1.35 + 8)
 
 			for j = 1, count do
@@ -2205,13 +2703,10 @@ function NameplateSCT:LayoutClassicGroup(anchorFrame, style, newFontString)
 				if item ~= newFontString and (item.classicLaneX ~= targetX or item.classicLaneY ~= targetY) then
 					item.classicLaneX = targetX
 					item.classicLaneY = targetY
-					if item.usesLibAnimate and self.libAnimate then
-						local parent = item:GetParent()
-						if parent and self.libAnimate:IsAnimating(parent) then
-							self.libAnimate:SlideAnchor(parent,
-								(item.classicBaseX or 0) + targetX,
-								(item.classicBaseY or 0) + targetY, 0.14)
-						end
+					if item.usesLibAnimate and libAnimate and libAnimate:IsAnimating(item) then
+						libAnimate:SlideAnchor(item,
+							(item.classicBaseX or 0) + targetX,
+							(item.classicBaseY or 0) + targetY, 0.14)
 					end
 				elseif item == newFontString then
 					item.classicLaneX = targetX
@@ -2225,33 +2720,39 @@ function NameplateSCT:LayoutClassicGroup(anchorFrame, style, newFontString)
 		group[1].classicLaneX = 0
 		group[1].classicLaneY = 0
 
-		local function visualY(item)
-			local elapsed = math.max(0, now - (item.animatingStartTime or now))
-			local dur = math.max(item.animatingDuration or 1, 0.05)
-			local rise = math.min(elapsed / dur, 1) * (item.distance or ANIMATION_CLASSIC_DISTANCE)
-			return (item.classicLaneY or 0) + rise
-		end
-
-		for i = 2, #group do
+		for i = 2, countTotal do
 			local curr = group[i]
 			local newer = group[i - 1]
 			curr.classicLaneX = 0
-			local minGap = math.max(24, math.max(plainSize(newer), plainSize(curr)) * 1.25 + 6)
-			local newerY = visualY(newer)
-			local currY = visualY(curr)
+			local newerSz = math.max(tonumber(newer.NSCTFontSize) or 20, tonumber(newer.startHeight) or 20)
+			local currSz = math.max(tonumber(curr.NSCTFontSize) or 20, tonumber(curr.startHeight) or 20)
+			local minGap = math.max(24, math.max(newerSz, currSz) * 1.25 + 6)
+
+			local newerElapsed = math.max(0, now - (newer.animatingStartTime or now))
+			local newerDur = math.max(newer.animatingDuration or 1, 0.05)
+			local newerY = (newer.classicLaneY or 0)
+				+ math.min(newerElapsed / newerDur, 1) * (math.min(100, math.max(10, newer.distance or self.db.profile.animations.classicDistance or ANIMATION_CLASSIC_DISTANCE)))
+
+			local currElapsed = math.max(0, now - (curr.animatingStartTime or now))
+			local currDur = math.max(curr.animatingDuration or 1, 0.05)
+			local currY = (curr.classicLaneY or 0)
+				+ math.min(currElapsed / currDur, 1) * (math.min(100, math.max(10, curr.distance or self.db.profile.animations.classicDistance or ANIMATION_CLASSIC_DISTANCE)))
+
 			if currY < newerY + minGap then
 				local newLaneY = (curr.classicLaneY or 0) + ((newerY + minGap) - currY)
 				curr.classicLaneY = newLaneY
-				if curr ~= newFontString and curr.usesLibAnimate and self.libAnimate then
-					local parent = curr:GetParent()
-					if parent and self.libAnimate:IsAnimating(parent) then
-						self.libAnimate:SlideAnchor(parent,
-							curr.classicBaseX or 0,
-							(curr.classicBaseY or 0) + newLaneY, 0.12)
-					end
+				if curr ~= newFontString and curr.usesLibAnimate and libAnimate and libAnimate:IsAnimating(curr) then
+					libAnimate:SlideAnchor(curr,
+						curr.classicBaseX or 0,
+						(curr.classicBaseY or 0) + newLaneY, 0.12)
 				end
 			end
 		end
+	end
+
+	-- Clear scratch references so recycled FontStrings are never pinned here.
+	for i = 1, countTotal do
+		group[i] = nil
 	end
 end
 
@@ -2259,27 +2760,137 @@ end
 ---@param animName string
 ---@param offsetX number
 ---@param offsetY number
+---@param delay number?
+---@param onFinished fun(frame: Frame)?
+---@param durationOverride number?
+---@param distanceOverride number?
 ---@return boolean
-function NameplateSCT:StartLibAnimate(fontString, animName, offsetX, offsetY)
-	if not self.libAnimate then return false end
-	local parent = fontString:GetParent()
-	if not parent then return false end
-
+function NameplateSCT:StartLibAnimate(fontString, animName, offsetX, offsetY, delay, onFinished, durationOverride, distanceOverride)
+	local libAnimate = self.libAnimate
+	if not libAnimate then return false end
 	fontString:ClearAllPoints()
-	fontString:SetPoint("CENTER", parent, "CENTER", 0, 0)
-	parent:ClearAllPoints()
-	parent:SetPoint("CENTER", fontString.anchorFrame, "CENTER", offsetX, offsetY)
-	parent:SetScale(1)
-	parent:SetAlpha(1)
-	parent:Show()
-
-	self.libAnimate:Animate(parent, animName, {
-		duration = fontString.animatingDuration,
-		distance = fontString.distance,
-	})
+	fontString:SetPoint("CENTER", fontString.anchorFrame, "CENTER", offsetX, offsetY)
+	local opts = self.libAnimateOpts
+	if not opts then
+		opts = { anchorPoint = "CENTER", anchorRelativePoint = "CENTER" }
+		self.libAnimateOpts = opts
+	end
+	opts.delay = delay or 0
+	-- A stagger delay comes out of the same lifetime: recycle still happens at
+	-- animatingDuration, so the visible run shortens instead of overrunning it.
+	-- Chain stages (miss attention) pass explicit durations that sum to it instead.
+	opts.duration = durationOverride or math.max(0.05, fontString.animatingDuration - (delay or 0))
+	opts.distance = distanceOverride or fontString.distance
+	opts.onFinished = onFinished
+	opts.anchorRelativeTo = fontString.anchorFrame --[[@as ScriptRegion?]]
+	opts.anchorX = offsetX
+	opts.anchorY = offsetY
+	libAnimate:Animate(fontString, animName, opts)
+	opts.anchorRelativeTo = nil
+	opts.delay = nil
+	opts.onFinished = nil
 	fontString.usesLibAnimate = true
 	return true
 end
+
+-- Miss attention chain for LibAnimate styles: hold-alpha entrance (60%) -> catalogue
+-- headShake (15%, 8px) -> catalogue fadeOut (25%), chained via onFinished. Stage
+-- durations sum to animatingDuration exactly (fade takes the remainder), and a
+-- Stop-on-recycle never fires onFinished (driver source), so recycling abandons the
+-- chain cleanly. Stages 2-3 anchor at base + the entrance's end offset (last
+-- keyframe fractions x spawn distance, computed at dispatch), so motion is
+-- continuous across transitions instead of teleporting back to base.
+function NameplateSCT:StartMissChain(fontString, missName, offsetX, offsetY)
+	local duration = fontString.animatingDuration
+	local entranceDuration = duration * 0.6
+	local shakeDuration = duration * 0.15
+	local fadeDuration = duration - entranceDuration - shakeDuration
+	fontString.missBaseX = offsetX
+	fontString.missBaseY = offsetY
+	-- Anchor continuity: the entrance ends at base + (last keyframe fractions x the
+	-- distance used for this spawn), so stages 2 and 3 anchor THERE, not at base —
+	-- re-anchoring at base would teleport the number back by up to the full travel.
+	local endX, endY = offsetX, offsetY
+	local libAnimate = self.libAnimate
+	if libAnimate and libAnimate.GetAnimationInfo then
+		local def = libAnimate:GetAnimationInfo(missName)
+		local lastKf = def and def.keyframes and def.keyframes[#def.keyframes]
+		if lastKf then
+			endX = offsetX + (lastKf.translateX or 0) * fontString.distance
+			endY = offsetY + (lastKf.translateY or 0) * fontString.distance
+		end
+	end
+	fontString.missEndX = endX
+	fontString.missEndY = endY
+	-- Generation guard: a deferred transition must never land on a recycled/reused
+	-- FontString (its timer can outlive the number). The token increments per chain
+	-- spawn and is cleared on recycle; stale transitions drop silently.
+	fontString.missToken = (fontString.missToken or 0) + 1
+	local token = fontString.missToken
+
+	-- Stage transitions defer one frame: starting the next stage inside onFinished
+	-- trips a LibAnimate pool interaction (Stop releases the completed state, Animate
+	-- immediately re-pops the same pooled table, and the driver's identity check then
+	-- releases the NEW state). Deferring past that check is exact-safe; the ≤1-frame
+	-- slip per transition is absorbed by recycle-at-duration (alpha is ~0 by then).
+	local function defer(fn)
+		local timer = _G.C_Timer
+		if timer and timer.After then
+			timer.After(0, fn)
+		else
+			fn()
+		end
+	end
+	local function guarded(fn)
+		defer(function()
+			if animating[fontString] and fontString.missToken == token then fn() end
+		end)
+	end
+	local function startFade(frame)
+		self:StartLibAnimate(frame --[[@as NameplateSCTFontString]], "fadeOut", fontString.missEndX, fontString.missEndY, nil, nil, fadeDuration)
+	end
+	local function startShake(frame)
+		guarded(function()
+			self:StartLibAnimate(frame, "headShake", fontString.missEndX, fontString.missEndY, nil,
+				function(f2) guarded(function() startFade(f2) end) end, shakeDuration, 8)
+		end)
+	end
+	return self:StartLibAnimate(fontString, missName, offsetX, offsetY, nil, startShake, entranceDuration)
+end
+
+
+-- Crit pop for a LibAnimate-driven number: the crit variant already carries the scale
+-- pop, so this flags the legacy sizing block off and pops the icon with the scale-only
+-- twin. The pop registration has no translate fields, so the driver never rewrites the
+-- icon's anchors (DisplayText owns them); scale/anchor values are plain profile numbers.
+function NameplateSCT:ApplyCritPop(fontString)
+	if not fontString.pow or not fontString.usesLibAnimate then return end
+	fontString.critScaled = true
+
+	local icon = fontString.icon
+	if not icon then return end
+	local libAnimate = self.libAnimate
+	if not libAnimate then return end
+
+	local profile = self.db.profile
+	local target = icon
+	if MSQ and profile.enableMSQ and icon.button then
+		target = icon.button
+	end
+	if not target:IsShown() then return end
+
+	libAnimate:Animate(target, "nsctCritPopScale", {
+		duration = math.max(0.05, fontString.animatingDuration - (fontString.animDelay or 0)),
+		delay = fontString.animDelay or 0,
+		distance = 0,
+		anchorPoint = inversePositions[profile.iconPosition] or "LEFT",
+		anchorRelativeTo = fontString,
+		anchorRelativePoint = profile.iconPosition or "RIGHT",
+		anchorX = profile.xOffsetIcon or 0,
+		anchorY = profile.yOffsetIcon or 0,
+	})
+end
+
 
 ---@param fontString NameplateSCTFontString
 ---@param anchorFrame Frame|string?
@@ -2313,30 +2924,42 @@ function NameplateSCT:Animate(fontString, anchorFrame, duration, animation)
 		jitterY = NameplateSCT.db.profile.yVariance > 0 and
 			math.random(-NameplateSCT.db.profile.yVariance, NameplateSCT.db.profile.yVariance) or 0
 	end
+	if fontString.preview then
+		-- Preview numbers are centred on their settings stage: profile offsets and
+		-- jitter belong to combat placement and must not leak into the preview grid.
+		baseX, baseY = 0, 0
+		jitterX, jitterY = 0, 0
+		fontString.unit = "player"
+		fontString.screenMode = true
+	end
 	randomOffset.x[fontString] = jitterX
 	randomOffset.y[fontString] = jitterY
 
 	if (animation == "verticalUp") then
-		fontString.distance = ANIMATION_VERTICAL_DISTANCE
-		local animName = fontString.pow and "nsctVerticalUpCrit" or "nsctVerticalUp"
-		if self:StartLibAnimate(fontString, animName, baseX + jitterX, baseY + jitterY) then
-			fontString.pow = nil
+		fontString.distance = math.min(200, math.max(20, self.db.profile.animations.verticalDistance or ANIMATION_VERTICAL_DISTANCE))
+		if fontString.nsctKind == "miss" then
+			self:StartMissChain(fontString, "nsctVerticalUpMiss", baseX + jitterX, baseY + jitterY)
+		elseif self:StartLibAnimate(fontString, fontString.pow and "nsctVerticalUpCrit" or "nsctVerticalUp",
+			baseX + jitterX, baseY + jitterY) then
+			self:ApplyCritPop(fontString)
 		end
 	elseif (animation == "verticalDown") then
-		fontString.distance = ANIMATION_VERTICAL_DISTANCE
-		local animName = fontString.pow and "nsctVerticalDownCrit" or "nsctVerticalDown"
-		if self:StartLibAnimate(fontString, animName, baseX + jitterX, baseY + jitterY) then
-			fontString.pow = nil
+		fontString.distance = math.min(200, math.max(20, self.db.profile.animations.verticalDistance or ANIMATION_VERTICAL_DISTANCE))
+		if fontString.nsctKind == "miss" then
+			self:StartMissChain(fontString, "nsctVerticalDownMiss", baseX + jitterX, baseY + jitterY)
+		elseif self:StartLibAnimate(fontString, fontString.pow and "nsctVerticalDownCrit" or "nsctVerticalDown",
+			baseX + jitterX, baseY + jitterY) then
+			self:ApplyCritPop(fontString)
 		end
 	elseif (animation == "classic" or animation == "classicnumbers") then
 		self.classicSpawnSeq = (self.classicSpawnSeq or 0) + 1
 		fontString.classicSpawnOrder = self.classicSpawnSeq
 		if animation == "classicnumbers" then
 			fontString.classicCrit = fontString.pow and true or false
-			fontString.distance = ANIMATION_VERTICAL_DISTANCE
+			fontString.distance = math.min(200, math.max(20, self.db.profile.animations.verticalDistance or ANIMATION_VERTICAL_DISTANCE))
 		else
 			fontString.classicCrit = false
-			fontString.distance = ANIMATION_CLASSIC_DISTANCE
+			fontString.distance = math.min(100, math.max(10, self.db.profile.animations.classicDistance or ANIMATION_CLASSIC_DISTANCE))
 		end
 
 		fontString.classicBaseX = baseX
@@ -2345,51 +2968,136 @@ function NameplateSCT:Animate(fontString, anchorFrame, duration, animation)
 		animating[fontString] = true
 		self:LayoutClassicGroup(fontString.anchorFrame, animation, fontString)
 
+		-- Misses on classic families intentionally get no attention chain: the group
+		-- layout re-anchors running numbers (SlideAnchor), which would fight the
+		-- chain's captured base anchors at stage transitions. Single-run as before.
 		local animName
 		if animation == "classic" then
-			animName = "nsctClassicRise"
+			animName = fontString.pow and "nsctClassicRiseCrit" or "nsctClassicRise"
 		elseif fontString.classicCrit then
 			animName = "nsctClassicNumbersCrit"
 		else
 			animName = "nsctClassicNumbersNormal"
 		end
-		if self:StartLibAnimate(fontString, animName,
-			baseX + (fontString.classicLaneX or 0),
-			baseY + (fontString.classicLaneY or 0))
-		then
-			if fontString.classicCrit then
-				fontString.pow = nil
+		-- Stagger: each number already running on this anchor+style pushes this spawn
+		-- back a step (capped: during the delay LibAnimate has already applied the first
+		-- keyframe, so longer waits would ghost at the lane position).
+		local queuePosition = 0
+		for other, _ in pairs(animating) do
+			if other ~= fontString and other.anchorFrame == fontString.anchorFrame
+				and other.animation == animation then
+				queuePosition = queuePosition + 1
 			end
 		end
+		local delay = math.min(0.08, queuePosition * 0.035)
+		fontString.animDelay = delay
+		if self:StartLibAnimate(fontString, animName,
+			baseX + (fontString.classicLaneX or 0),
+			baseY + (fontString.classicLaneY or 0), delay) then
+			self:ApplyCritPop(fontString)
+		end
 	elseif (animation == "arc") then
-		fontString.distance = ANIMATION_VERTICAL_DISTANCE
-		fontString.arcSweep = ANIMATION_ARC_SWEEP
+		fontString.distance = math.min(200, math.max(20, self.db.profile.animations.verticalDistance or ANIMATION_VERTICAL_DISTANCE))
+		fontString.arcSweep = math.min(120, math.max(0, self.db.profile.animations.arcSweep or ANIMATION_ARC_SWEEP))
+		local arcBase = fontString.trajectoryDirection < 0 and "nsctArcLeft" or "nsctArcRight"
+		if fontString.nsctKind == "miss" then
+			self:StartMissChain(fontString, arcBase .. "Miss", baseX + jitterX, baseY + jitterY)
+		elseif self:StartLibAnimate(fontString, arcBase .. (fontString.pow and "Crit" or ""), baseX + jitterX, baseY + jitterY) then
+			self:ApplyCritPop(fontString)
+		end
+		-- Legacy trajectory in AnimationOnUpdate is fallback-only now (LibAnimate absent).
 	elseif (animation == "sway") then
-		fontString.distance = ANIMATION_VERTICAL_DISTANCE
-		fontString.swayWidth = ANIMATION_SWAY_WIDTH
+		fontString.distance = math.min(200, math.max(20, self.db.profile.animations.verticalDistance or ANIMATION_VERTICAL_DISTANCE))
+		fontString.swayWidth = math.min(80, math.max(0, self.db.profile.animations.swayWidth or ANIMATION_SWAY_WIDTH))
+		local swayBase = fontString.trajectoryDirection < 0 and "nsctSwayLeft" or "nsctSwayRight"
+		if fontString.nsctKind == "miss" then
+			self:StartMissChain(fontString, swayBase .. "Miss", baseX + jitterX, baseY + jitterY)
+		elseif self:StartLibAnimate(fontString, swayBase .. (fontString.pow and "Crit" or ""), baseX + jitterX, baseY + jitterY) then
+			self:ApplyCritPop(fontString)
+		end
+		-- Legacy trajectory in AnimationOnUpdate is fallback-only now (LibAnimate absent).
 	elseif (animation == "wave") then
-		fontString.distance = ANIMATION_VERTICAL_DISTANCE
-		fontString.waveWidth = ANIMATION_WAVE_WIDTH
+		fontString.distance = math.min(200, math.max(20, self.db.profile.animations.verticalDistance or ANIMATION_VERTICAL_DISTANCE))
+		fontString.waveWidth = math.min(80, math.max(0, self.db.profile.animations.waveWidth or ANIMATION_WAVE_WIDTH))
+		local waveBase = fontString.trajectoryDirection < 0 and "nsctWaveLeft" or "nsctWaveRight"
+		if fontString.nsctKind == "miss" then
+			self:StartMissChain(fontString, waveBase .. "Miss", baseX + jitterX, baseY + jitterY)
+		elseif self:StartLibAnimate(fontString, waveBase .. (fontString.pow and "Crit" or ""), baseX + jitterX, baseY + jitterY) then
+			self:ApplyCritPop(fontString)
+		end
+		-- Legacy trajectory in AnimationOnUpdate is fallback-only now (LibAnimate absent).
+	elseif (animation == "zoom") then
+		fontString.distance = math.min(200, math.max(20, self.db.profile.animations.verticalDistance or ANIMATION_VERTICAL_DISTANCE))
+		if fontString.nsctKind == "miss" then
+			self:StartMissChain(fontString, "nsctZoomInMiss", baseX + jitterX, baseY + jitterY)
+		elseif self:StartLibAnimate(fontString, fontString.pow and "nsctZoomInCrit" or "nsctZoomIn",
+			baseX + jitterX, baseY + jitterY) then
+			self:ApplyCritPop(fontString)
+		end
+	elseif (animation == "bounce") then
+		fontString.distance = math.min(200, math.max(20, self.db.profile.animations.verticalDistance or ANIMATION_VERTICAL_DISTANCE))
+		if fontString.nsctKind == "miss" then
+			self:StartMissChain(fontString, "nsctBounceInMiss", baseX + jitterX, baseY + jitterY)
+		elseif self:StartLibAnimate(fontString, fontString.pow and "nsctBounceInCrit" or "nsctBounceIn",
+			baseX + jitterX, baseY + jitterY) then
+			self:ApplyCritPop(fontString)
+		end
+	elseif (animation == "drift") then
+		fontString.distance = math.min(200, math.max(20, self.db.profile.animations.verticalDistance or ANIMATION_VERTICAL_DISTANCE))
+		if fontString.nsctKind == "miss" then
+			self:StartMissChain(fontString, "nsctDriftUpMiss", baseX + jitterX, baseY + jitterY)
+		elseif self:StartLibAnimate(fontString, fontString.pow and "nsctDriftUpCrit" or "nsctDriftUp",
+			baseX + jitterX, baseY + jitterY) then
+			self:ApplyCritPop(fontString)
+		end
+	elseif (animation == "shake") then
+		fontString.distance = math.min(200, math.max(20, self.db.profile.animations.verticalDistance or ANIMATION_VERTICAL_DISTANCE))
+		if fontString.nsctKind == "miss" then
+			self:StartMissChain(fontString, "nsctShakeMiss", baseX + jitterX, baseY + jitterY)
+		elseif self:StartLibAnimate(fontString, fontString.pow and "nsctShakeCrit" or "nsctShake",
+			baseX + jitterX, baseY + jitterY) then
+			self:ApplyCritPop(fontString)
+		end
+	elseif (animation == "jackpot") then
+		fontString.distance = math.min(200, math.max(20, self.db.profile.animations.verticalDistance or ANIMATION_VERTICAL_DISTANCE))
+		if fontString.nsctKind == "miss" then
+			self:StartMissChain(fontString, "nsctJackpotMiss", baseX + jitterX, baseY + jitterY)
+		elseif self:StartLibAnimate(fontString, fontString.pow and "nsctJackpotCrit" or "nsctJackpot",
+			baseX + jitterX, baseY + jitterY) then
+			self:ApplyCritPop(fontString)
+		end
+
 	elseif (animation == "fountain") then
-		fontString.arcTop = math.random(ANIMATION_ARC_Y_TOP_MIN, ANIMATION_ARC_Y_TOP_MAX)
-		fontString.arcBottom = -math.random(ANIMATION_ARC_Y_BOTTOM_MIN, ANIMATION_ARC_Y_BOTTOM_MAX)
-		fontString.arcXDist = arcDirection * math.random(ANIMATION_ARC_X_MIN, ANIMATION_ARC_X_MAX)
+		-- Fountain stays legacy by design: its per-spawn randoms (arcXDist/arcTop/arcBottom)
+		-- cannot be bucketed without losing 50px+ of horizontal variance (see CHANGELOG).
+		-- Spread scales every fountain magnitude (1.0 = the shipped behaviour exactly).
+		local fountainSpread = math.min(2.5, math.max(0.25, self.db.profile.animations.fountainSpread or 1))
+		fontString.arcTop = math.random(ANIMATION_ARC_Y_TOP_MIN, ANIMATION_ARC_Y_TOP_MAX) * fountainSpread
+		fontString.arcBottom = -math.random(ANIMATION_ARC_Y_BOTTOM_MIN, ANIMATION_ARC_Y_BOTTOM_MAX) * fountainSpread
+		fontString.arcXDist = arcDirection * math.random(ANIMATION_ARC_X_MIN, ANIMATION_ARC_X_MAX) * fountainSpread
 
 		arcDirection = arcDirection * -1
 	elseif (animation == "rainfall") then
-		fontString.distance = math.random(ANIMATION_RAINFALL_Y_MIN, ANIMATION_RAINFALL_Y_MAX)
+		-- Fall centre is the leaf with the old spread (75 -> 50..100, exactly as before).
+		local rainfallFall = math.min(200, math.max(20, self.db.profile.animations.rainfallFall or 75))
+		fontString.distance = math.random(math.floor(rainfallFall * 2 / 3), math.ceil(rainfallFall * 4 / 3))
 		fontString.rainfallX = math.random(-ANIMATION_RAINFALL_X_MAX, ANIMATION_RAINFALL_X_MAX)
 		fontString.rainfallStartY = -math.random(ANIMATION_RAINFALL_Y_START_MIN, ANIMATION_RAINFALL_Y_START_MAX)
-		local animName = fontString.pow and "nsctRainfallCrit" or "nsctRainfall"
-		if self:StartLibAnimate(fontString, animName,
+		if fontString.nsctKind == "miss" then
+			self:StartMissChain(fontString, "nsctRainfallMiss",
+				baseX + fontString.rainfallX + jitterX, baseY + fontString.rainfallStartY + jitterY)
+		elseif self:StartLibAnimate(fontString, fontString.pow and "nsctRainfallCrit" or "nsctRainfall",
 			baseX + fontString.rainfallX + jitterX,
-			baseY + fontString.rainfallStartY + jitterY)
-		then
-			fontString.pow = nil
+			baseY + fontString.rainfallStartY + jitterY) then
+			self:ApplyCritPop(fontString)
 		end
 	elseif (animation == "fireworks") then
+		-- No miss chain here either: fireworks (and fountain below) stay on their exact
+		-- legacy trajectories; kind threading does not change their paths.
 		fontString.fireworksAngle = math.random() * 2 * math.pi
-		fontString.fireworksDistance = math.random(80, 150)
+		-- Travel is the leaf's centre with the old spread (115 -> 80..150, as before).
+		local fireworksTravel = math.min(300, math.max(40, self.db.profile.animations.fireworksTravel or 115))
+		fontString.fireworksDistance = math.random(math.floor(fireworksTravel * 0.7), math.ceil(fireworksTravel * 1.3))
 		-- elseif (animation == "shake") then
 		--	 fontString.deflection = ANIMATION_SHAKE_DEFLECTION
 		--	 fontString.numShakes = ANIMATION_SHAKE_NUM_SHAKES
@@ -2614,10 +3322,12 @@ end
 local MISS_ACTIONS = {
 	ABSORB = true,
 	BLOCK = true,
+	BLOCK_REDUCED = true,
 	DEFLECT = true,
 	DODGE = true,
 	EVADE = true,
 	IMMUNE = true,
+	INTERRUPT = true,
 	MISS = true,
 	PARRY = true,
 	REFLECT = true,
@@ -2655,13 +3365,23 @@ local DEFAULT_SWING_SPEED = 1.6
 local STRICT_SWING_MIN_GAP = 0.55
 -- Swing timing, sized for a large group. Every window here is a moment where a hit that is not
 -- yours can be admitted because the client reports the victim, not the attacker, so they are the
--- tightest values that still survive the swing stamp plus the server's damage confirmation. The
--- dashboard probe measured that delay: at 0.05 s the white hit still drew, so the damage rides the
--- stamp rather than lagging a round trip behind it. 0.10 s ships as the floor rather than 0.05
--- because a slow client can take two frames (66 ms at 30 fps) to hand the pair over.
+-- tightest values that still survive the swing stamp plus the server's damage confirmation.
+-- PLAYER_SWING fires when your swing LEAVES (Blizzard_SwingTimer resets its bar on the event);
+-- the WOUND that confirms it is server-side, so it lands one round trip plus frame delivery
+-- after the stamp. Live Forever reports showed own hits still landing outside a 0.35 s
+-- forward window (hundreds of "waiting for player swing" drops in one session), so PLAYER
+-- is sized as a token lifetime rather than a latency guess: 0.9 s is still under the fastest
+-- weapon period (~1 s), and stranger protection rests on one stamp authorising exactly one
+-- number (consumed on admission) plus the plate pin — a stranger must consume the stamp and
+-- beat your own hit to it. REVERSE covers the opposite dispatch skew: UNIT_COMBAT handed
+-- over before the PLAYER_SWING that confirms it (engine ordering is not visible from Lua);
+-- 0.35 s bounds how long a queued hit may wait for that stamp (longer would let the *next*
+-- swing adopt a stranger's queued hit). The tight probe (0.05 s)
+-- auto-restores after one fight (see SetSwingProbe) so it cannot silently eat a session.
 --   EARLY/LATE  how far off your predicted beat a physical hit may land (the beat model is only
 --               used while no PLAYER_SWING stamp is pending).
 --   PLAYER      how long after your own PLAYER_SWING a physical hit still counts as that swing.
+--   REVERSE     how long before your own PLAYER_SWING a deferred hit may still be confirmed by it.
 --   PROC        how long the swing's on-hit procs may follow it — Windfury extra attacks, seal
 --               damage and weapon enchant procs arrive with, or a tick after, your swing.
 --   MAX_PROC_HITS  how many numbers one swing may produce; a Windfury proc is itself two extra
@@ -2675,7 +3395,8 @@ local STRICT_SWING_MIN_GAP = 0.55
 local SWING_WINDOW = {
 	EARLY = 0.10,
 	LATE = 0.25,
-	PLAYER = 0.10,
+	PLAYER = 0.9,
+	REVERSE = 0.35,
 	PROC = 0.10,
 	MAX_PROC_HITS = 2,
 	NEXT_SWING_PENDING = 3.6,
@@ -3064,14 +3785,25 @@ local activeDamageChannel
 local pendingDamageCasts = {}
 local lastAutoFallbackAt = 0
 local lastPetFallbackAt = 0
--- When the player's own auto attack last left (PLAYER_SWING from C_SwingTimer). One swing event
--- authorises exactly one physical number on the current target, which is the only way to tell
--- your white hit apart from another player's on the same mob.
+-- When the player's own auto attack last left (PLAYER_SWING from C_SwingTimer). Anchors
+-- on-hit procs and lag histograms; per-hand tokens live in swingCarry.stamps[0..2].
 local lastPlayerSwingAt = 0
--- What a single swing of yours carries beyond the swing itself: the on-hit procs admitted inside
--- its window, and the plates whose last swing was consumed by an on-next-swing ability (the
--- client's own report of that swing is not a white hit and must not draw a number).
-local swingCarry = { landedAt = {}, procHits = 0, playerSwingAt = 0, seenSwing = false }
+-- What a single swing of yours carries beyond the swing itself: per-hand/type pending stamps
+-- (MainHand 0, OffHand 1, Ranged 2) pinned to the target plate at swing time, the on-hit procs
+-- admitted inside its window, the plates whose last swing was consumed by an on-next-swing
+-- ability (the client's own report of that swing is not a white hit and must not draw a number),
+-- and the FIFO queue of hits that arrived before their swing stamp (reverse-order delivery).
+-- The amount in a queued hit is stored by identity only, never inspected, and an entry lives
+-- at most SWING_WINDOW.REVERSE seconds before the swing that confirms it.
+local swingCarry = {
+	landedAt = {},
+	procHits = 0,
+	seenSwing = false,
+	stamps = { [0] = 0, [1] = 0, [2] = 0 },
+	stampPlates = {},
+	pendingHits = {},
+	probeDeadline = 0,
+}
 
 local function clearAttributionState()
 	attributedSpell = {}
@@ -3092,7 +3824,9 @@ local function clearAttributionState()
 	lastPlayerSwingAt = 0
 	swingCarry.landedAt = {}
 	swingCarry.procHits = 0
-	swingCarry.playerSwingAt = 0
+	swingCarry.stamps = { [0] = 0, [1] = 0, [2] = 0 }
+	swingCarry.stampPlates = {}
+	swingCarry.pendingHits = {}
 end
 
 function NameplateSCT:ClearAttribution()
@@ -3173,6 +3907,29 @@ local function namesMatch(left, right)
 	-- Two short names without a realm, or with the same realm, are the same player.
 	-- Name-RealmA and Name-RealmB are different players even though the short names match.
 	return realmLeft == realmRight
+end
+
+-- Is this unit your pet's current target? The literal token answers itself. Otherwise the
+-- precise comparison is UnitIsUnit(unit, "pettarget"), but on the restricted clients that
+-- comparison is refused (counted in diagnostics.refused) when the client will not compare
+-- against a derived token — and a refusal read as "not the pet's target" silently killed
+-- every pet white hit. A refusal is not a negative answer: fall back to plain unit names
+-- (mob names are not secret; safeUnitName already nils a secret one). Two same-named mobs
+-- can confuse the fallback, but it only ever runs where the client refused to answer at
+-- all, and the pet-interval gate still bounds admission to one hit per pet swing.
+swingCarry.unitIsPetTarget = function(unit)
+	if unit == "pettarget" then return true end
+	local same, answered = safeUnitIsUnit(unit, "pettarget")
+	if same then return true end
+	if answered then return false end
+	local d = NameplateSCT.diagnostics
+	if d then d.petRefused = (d.petRefused or 0) + 1 end
+	local unitName = safeUnitName(unit)
+	if not unitName then return false end
+	local petTargetName = safeUnitName("pettarget")
+	local matched = petTargetName ~= nil and namesMatch(unitName, petTargetName)
+	if matched and d then d.petNameFallback = (d.petNameFallback or 0) + 1 end
+	return matched
 end
 
 ---@param unit string?
@@ -3311,7 +4068,7 @@ local function inspectCastTarget(token, wantFriendly)
 	local isSelf, selfKnown = safeUnitIsUnit(token, "player")
 	local isPet, petKnown = safeUnitIsUnit(token, "pet")
 	local isTarget, targetKnown = safeUnitIsUnit(token, "target")
-	local isPetTarget = safeUnitExists("pet") and select(1, safeUnitIsUnit(token, "pettarget")) or false
+	local isPetTarget = safeUnitExists("pet") and swingCarry.unitIsPetTarget(token) or false
 	local name = (not plate) and safeUnitName(token) or nil
 	if not plate and not (selfKnown and isSelf) and not (petKnown and isPet)
 		and not (targetKnown and isTarget) and not isPetTarget and not name
@@ -3380,7 +4137,7 @@ local function unitMatchesMeta(unit, plate, isPlayer, isPetUnit, unitName, onTar
 	if entry.isPet and isPetUnit then return true end
 	if entry.plate and plate and entry.plate == plate then return true end
 	if entry.isTarget and (onTarget or unit == "target") then return true end
-	if entry.isPetTarget and safeUnitExists("pet") and select(1, safeUnitIsUnit(unit, "pettarget")) then
+	if entry.isPetTarget and safeUnitExists("pet") and swingCarry.unitIsPetTarget(unit) then
 		return true
 	end
 	if entry.name and unitName and namesMatch(entry.name, unitName) then return true end
@@ -3572,32 +4329,84 @@ end
 ---@param swingType number
 function NameplateSCT:PLAYER_SWING(event, swingDuration, swingType)
 	if event ~= "PLAYER_SWING" then return end
+	-- An expired tight probe restores the shipping window before this stamp is matched.
+	self:SetSwingProbe()
 	if isSecretValue(swingDuration) or isSecretValue(swingType) then return end
-	lastPlayerSwingAt = GetTime()
+	local now = GetTime()
+	local kind = (swingType == 0 or swingType == 1 or swingType == 2) and swingType or 0
 	-- The same moment anchors the on-hit procs that this swing may carry. Only this stamp counts:
 	-- the client's swing timer is the one signal that says the swing was YOURS, so a proc is never
 	-- admitted on the inferred beat alone.
-	swingCarry.playerSwingAt = lastPlayerSwingAt
-	-- Which attack produced the stamp. Enum.PlayerSwingType: MainHand 0, OffHand 1, Ranged 2.
-	swingCarry.swingType = swingType
+	lastPlayerSwingAt = now
+	-- Per-hand/per-type pending stamps so dual-wield (MainHand 0 + OffHand 1) and melee-weaving
+	-- (Ranged 2) never overwrite each other, and each stamp pins the target plate it swung at.
+	local targetPlate = getNamePlateForUnit("target")
+	swingCarry.stamps[kind] = now
+	swingCarry.stampPlates[kind] = targetPlate
+	swingCarry.swingType = kind
 	swingCarry.seenSwing = true
 	swingCarry.procHits = 0
+	if kind == 2 then
+		autoAttackRanged = true
+	else
+		autoAttackMelee = true
+	end
 	local d = self.diagnostics
 	if d then d.swings = d.swings + 1 end
+
+	-- Reverse-order delivery: if UNIT_COMBAT arrived just before PLAYER_SWING on this same swing,
+	-- replay the oldest queued hit now that the client's own swing stamp has confirmed it was ours.
+	-- One stamp confirms one hit; entries for another kind or plate stay queued for their own
+	-- swing, and entries older than the reverse window are dropped — their swing has passed.
+	local queue = swingCarry.pendingHits
+	if queue then
+		local i = 1
+		while i <= #queue do
+			local pending = queue[i]
+			local age = now - pending.at
+			-- WOUND names every kind of white hit at once, so any stamp confirms it; the
+			-- legacy RANGE/SWING strings keep their kind discipline.
+			local kindMatches = pending.action == "WOUND"
+				or ((pending.action == "RANGE") == (kind == 2))
+			local plateMatches = (not targetPlate) or (not pending.plate) or (targetPlate == pending.plate)
+			if age < 0 or age > SWING_WINDOW.REVERSE then
+				table.remove(queue, i)
+				local d = self.diagnostics
+				if d and age >= 0 then d.waitExpired = (d.waitExpired or 0) + 1 end
+			elseif kindMatches and plateMatches then
+				table.remove(queue, i)
+				self:UNIT_COMBAT("UNIT_COMBAT", pending.unit, pending.action, pending.flagText,
+					pending.amount, pending.schoolMask)
+				break
+			else
+				i = i + 1
+			end
+		end
+	end
 end
 
 --- The latency experiment, switchable in game so the stamp -> damage delay can be tested instead
 --- of argued about. "tight" narrows both swing windows to 0.05 s: if the damage follows the stamp,
 --- drawing stops; if the damage rides the stamp, it keeps drawing. "normal" puts the shipping
---- window back. Called with no argument it only reports the current window.
+--- window back. Called with no argument it only reports the current window (restoring "normal"
+--- first if a tight probe has outlived its fight). A tight probe carries a deadline: it restores
+--- itself after 45 s, and PLAYER_REGEN_ENABLED restores it sooner, so a forgotten probe click
+--- cannot silently discard white damage for the rest of the session.
 ---@param kind string?
 ---@return number window
 function NameplateSCT:SetSwingProbe(kind)
+	local now = GetTime()
+	if kind == nil and swingCarry.probeDeadline and swingCarry.probeDeadline > 0
+		and now >= swingCarry.probeDeadline then
+		kind = "normal"
+	end
 	if kind == "tight" then
 		SWING_WINDOW.PLAYER, SWING_WINDOW.PROC = 0.05, 0.05
+		swingCarry.probeDeadline = now + 45
 	elseif kind == "normal" then
 		-- Shipping windows; unchanged by anything else in the addon.
-		SWING_WINDOW.PLAYER, SWING_WINDOW.PROC = 0.10, 0.10
+		SWING_WINDOW.PLAYER, SWING_WINDOW.PROC = 0.9, 0.10
+		swingCarry.probeDeadline = 0
 	end
 	return SWING_WINDOW.PLAYER
 end
@@ -3611,12 +4420,18 @@ function NameplateSCT:STOP_AUTOREPEAT_SPELL()
 end
 
 function NameplateSCT:PLAYER_TARGET_CHANGED()
+	swingCarry.pendingHits = {}
 	self:ForgetUnitAttribution("target")
 end
 
 function NameplateSCT:PLAYER_REGEN_ENABLED()
 	autoAttackMelee = false
 	autoAttackRanged = false
+	-- Leaving combat ends the fight a tight swing probe was measuring; restore the
+	-- shipping window so the probe cannot outlive the fight it was for.
+	if SWING_WINDOW.PLAYER <= 0.06 then
+		self:SetSwingProbe("normal")
+	end
 end
 
 function NameplateSCT:PLAYER_DEAD()
@@ -3856,7 +4671,13 @@ end
 ---@param profile table
 ---@return boolean isYours, boolean isAutoAttack, any spellID, string?
 local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onTarget, isMiss, profile)
-	local isTargetUnit = onTarget == true
+	local isTargetUnit = (onTarget == true) or (unit == "target")
+	if not isTargetUnit and plate then
+		local targetPlate = getNamePlateForUnit("target")
+		if targetPlate and targetPlate == plate then
+			isTargetUnit = true
+		end
+	end
 	local mode = profile and profile.attributionMode or "strict"
 	if safeUnitIsFriend(unit) then
 		return false, false, nil
@@ -3874,7 +4695,7 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 	local allowDots = (not profile) or (profile.attributePlayerDots ~= false)
 	local allowAoe = (not profile) or (profile.attributeAoeCasts ~= false)
 	local allowPet = (not profile) or (profile.attributePetTargets ~= false)
-	local isPetTarget = allowPet and safeUnitExists("pet") and (select(1, safeUnitIsUnit(unit, "pettarget")) == true)
+	local isPetTarget = allowPet and safeUnitExists("pet") and swingCarry.unitIsPetTarget(unit)
 	local isPhysical = (action == "SWING")
 		or (not schoolMask)
 		or isSecretValue(schoolMask)
@@ -3902,9 +4723,12 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 			then
 				entry.hitsLeft = entry.hitsLeft - 1
 				if NEXT_SWING_ABILITIES[entry.spellID] then
-					-- This ability rode a swing and consumed it. Remember where it landed so the
-					-- client's separate report of that swing is not drawn as white damage.
+					-- This ability rode a MainHand swing and consumed it. Remember where it landed
+					-- and clear the pending MainHand stamp so neither the converted swing report
+					-- nor another group member's swing can claim it (OffHand stamps stay intact).
 					swingCarry.landedAt[hitKey] = now
+					swingCarry.stamps[0] = 0
+					swingCarry.stampPlates[0] = nil
 				end
 				return true, false, entry.spellID
 			end
@@ -3980,17 +4804,47 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 
 	-- Priority 4: Active melee auto-attack or ranged auto-shot on your current target.
 	-- Your own combat state is not proof that THIS swing was yours, so strict mode admits at most
-	-- one white number per weapon swing interval, timed off your own attack speed: a second
-	-- player's swing in the same interval cannot draw on top of yours.
-	if isTargetUnit and isAutoAttacking() then
+	-- one white number per weapon swing stamp (per hand/type, pinned to the plate you swung at):
+	-- another player's swing in a group or raid cannot claim your token.
+	local rangedHit = (action == "RANGE")
+	local matchedSwingKind, matchedSwingTs = nil, 0
+	-- Set when strict mode has a swing stamp missing for this hit. It used to return
+	-- "waiting for player swing" on the spot, which also skipped the pet check below:
+	-- a pet hit on your shared target with no player stamp pending was discarded as
+	-- waiting for a swing that was never yours. The hit now falls through to the pet
+	-- interval first and only surfaces the waiting reason if the pet cannot take it.
+	local waitingForSwing = false
+	if rangedHit then
+		local ts = swingCarry.stamps[2] or 0
+		local sp = swingCarry.stampPlates[2]
+		if ts > 0 and (now - ts) >= 0 and (now - ts) <= SWING_WINDOW.PLAYER
+			and (not sp or not plate or sp == plate)
+		then
+			matchedSwingKind, matchedSwingTs = 2, ts
+		end
+	else
+		-- WOUND is the client's one damage string for melee, ranged and spell hits alike
+		-- (CombatFeedback_OnCombatEvent), so the action cannot split the kinds: the pending
+		-- stamp does. Prefer the oldest fresh MainHand (0), OffHand (1) or Ranged (2) stamp
+		-- matching this plate; a kind with no fresh stamp simply does not compete.
+		for kind = 0, 2 do
+			local ts = swingCarry.stamps[kind] or 0
+			local sp = swingCarry.stampPlates[kind]
+			if ts > 0 and (now - ts) >= 0 and (now - ts) <= SWING_WINDOW.PLAYER
+				and (not sp or not plate or sp == plate)
+			then
+				if not matchedSwingKind or ts < matchedSwingTs then
+					matchedSwingKind, matchedSwingTs = kind, ts
+				end
+			end
+		end
+	end
+	if isTargetUnit and (isAutoAttacking() or matchedSwingKind ~= nil) then
 		if isPhysical or action == "SWING" or action == "RANGE" then
 			-- An on-next-swing ability (Heroic Strike, Raptor Strike, Cleave, Maul, Mongoose Bite)
-			-- rides one of your swings and consumes it. The client still reports that swing on its
-			-- own, and that report is the converted swing: it has no damage of its own, and the
-			-- ability's number arrives on its spell hit instead. Drawing it would put a 0 (or the
-			-- same hit twice) on the plate, and spending the swing token on it would also take the
-			-- window away from the procs that swing carries.
-			if action ~= "RANGE" and not isMiss then
+			-- rides one of your MainHand swings and consumes it. Only block when no independent
+			-- OffHand stamp is pending, so dual-wield OffHand white hits still draw cleanly.
+			if action ~= "RANGE" and not isMiss and matchedSwingKind ~= 1 then
 				local landed = swingCarry.landedAt[hitKey]
 				local converted = landed and (now - landed) >= 0
 					and (now - landed) <= SWING_WINDOW.NEXT_SWING_LANDED
@@ -4014,44 +4868,99 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 					return false, false, nil, "swing converted by an ability"
 				end
 			end
-			-- A stamp only authorises the kind of attack that produced it: a Ranged stamp (Auto
-			-- Shot, wand) must not consume a melee hit, and a melee stamp must not consume a
-			-- ranged shot. A mismatched hit leaves the stamp pending for its real owner.
-			local rangedHit = (action == "RANGE")
-			local stampKind = swingCarry.swingType
-			local kindMatches = (stampKind == nil) or ((stampKind == 2) == rangedHit)
+
 			local swingReady
-			if (not isStrict) or (flagText == "GLANCING") then
+			if not isStrict then
 				swingReady = true
-			elseif lastPlayerSwingAt > 0 and (now - lastPlayerSwingAt) <= SWING_WINDOW.PLAYER
-				and kindMatches then
-				-- The client's own swing timer just reported that YOUR auto attack left. This hit
-				-- is the one that belongs to it, so it is consumed: a second physical hit in the
-				-- same window is somebody else's swing on the same target.
-				lastPlayerSwingAt = 0
+			elseif matchedSwingKind ~= nil then
+				-- The client's own swing timer just reported that YOUR auto attack left on this
+				-- target plate. Consume exactly this hand's stamp: a second physical hit from
+				-- another player in the group cannot reuse it.
+				swingCarry.stamps[matchedSwingKind] = 0
+				swingCarry.stampPlates[matchedSwingKind] = nil
 				swingReady = true
 			elseif swingCarry.seenSwing then
-				-- This client reports its own swings, and none is pending: this hit cannot be
-				-- attached to a swing of yours, so it is refused. It is not matched to an inferred
-				-- beat — that is how another player's swing on the same mob used to get in.
-				swingReady = false
-			elseif lastAutoFallbackAt == 0 then
-				swingReady = true
+				-- This client reports its own swings, and none is pending for this hand/plate:
+				-- another player's swing (including their GLANCING blows) must not draw on
+				-- the beat. Do not return yet: the pet interval below may still own this hit
+				-- (a pet striking your shared target has no swing stamp of its own). Only if
+				-- the pet cannot take it does the hit queue as waiting, so a reverse-ordered
+				-- PLAYER_SWING arriving in the same instant can still confirm and draw it.
+				waitingForSwing = true
+				local d = NameplateSCT.diagnostics
+				if d then
+					-- Classify which part of the stamp check failed, so the report can
+					-- tell "no stamp was ever live" apart from "stamp too old", "stamp
+					-- on another plate" and "stamp for another hand/type".
+					local newestStamp = 0
+					local hasFreshPlate, hasFreshKindPlate = false, false
+					for kind = 0, 2 do
+						local ts = swingCarry.stamps[kind] or 0
+						if ts > newestStamp then newestStamp = ts end
+						local sp = swingCarry.stampPlates[kind]
+						local stampAge = now - ts
+						if ts > 0 and stampAge >= 0 and stampAge <= SWING_WINDOW.PLAYER
+							and (not sp or not plate or sp == plate) then
+							hasFreshPlate = true
+							if not rangedHit or kind == 2 then
+								hasFreshKindPlate = true
+							end
+						end
+					end
+					if newestStamp <= 0 then
+						d.waitNoStamp = (d.waitNoStamp or 0) + 1
+					elseif hasFreshKindPlate then
+						-- Unreachable through the matcher above; counted as stale so the
+						-- four buckets always sum to the waiting total.
+						d.waitStale = (d.waitStale or 0) + 1
+					elseif hasFreshPlate then
+						d.waitKind = (d.waitKind or 0) + 1
+					elseif newestStamp > 0 and (now - newestStamp) <= SWING_WINDOW.PLAYER then
+						d.waitPlate = (d.waitPlate or 0) + 1
+					else
+						d.waitStale = (d.waitStale or 0) + 1
+					end
+					if newestStamp > 0 then
+						local stampAge = now - newestStamp
+						if stampAge >= 0 then
+							d.waitAgeSum = (d.waitAgeSum or 0) + stampAge
+							d.waitAgeCount = (d.waitAgeCount or 0) + 1
+							if stampAge > (d.waitAgeMax or 0) then d.waitAgeMax = stampAge end
+						end
+					end
+				end
 			else
-				-- Each UNIT_COMBAT hit is one swing, and your own swings are periodic, so the
-				-- next one is expected one weapon period after the last accepted swing. A hit
-				-- that arrives off that beat is somebody else's swing on the same target and is
-				-- refused individually; a much longer gap re-anchors the beat (target swap,
-				-- range, stun, disarmed) instead of silently accepting everything after it.
-				local period = strictSwingGap()
-				local since = now - lastAutoFallbackAt
-				swingReady = (since >= (period - SWING_WINDOW.EARLY) and since <= (period + SWING_WINDOW.LATE))
-					or (since >= (period * 2.5))
+				-- Fallback only for clients that never fire PLAYER_SWING. If C_SwingTimer can
+				-- explicitly confirm we are out of swing range (false, never nil), refuse.
+				local outOfSwingRange = false
+				if C_SwingTimer and C_SwingTimer.IsTargetWithinSwingRange then
+					local rangeType = rangedHit and 2 or 0
+					local okRange, inRange = pcall(C_SwingTimer.IsTargetWithinSwingRange, rangeType)
+					if okRange and canaccessvalue(inRange) and not isSecretValue(inRange) and inRange == false then
+						outOfSwingRange = true
+					end
+				end
+				if outOfSwingRange then
+					swingReady = false
+				elseif lastAutoFallbackAt == 0 then
+					swingReady = true
+				else
+					-- Each UNIT_COMBAT hit is one swing, and your own swings are periodic, so the
+					-- next one is expected one weapon period after the last accepted swing. A hit
+					-- that arrives off that beat is somebody else's swing on the same target and is
+					-- refused individually; a much longer gap re-anchors the beat (target swap,
+					-- range, stun, disarmed) instead of silently accepting everything after it.
+					local period = strictSwingGap()
+					local since = now - lastAutoFallbackAt
+					swingReady = (since >= (period - SWING_WINDOW.EARLY) and since <= (period + SWING_WINDOW.LATE))
+						or (since >= (period * 2.5))
+				end
 			end
 			if swingReady then
 				lastAutoFallbackAt = now
-				local lag = now - swingCarry.playerSwingAt
-				if swingCarry.playerSwingAt > 0 and lag >= 0 and lag <= 1.0 then
+				local stampForLag = matchedSwingTs > 0 and matchedSwingTs or lastPlayerSwingAt
+				local lag = now - stampForLag
+				if stampForLag > 0 and lag >= 0 and lag <= 1.0 then
 					local d = NameplateSCT.diagnostics
 					if d then
 						d.swingLagSum = d.swingLagSum + lag
@@ -4068,8 +4977,18 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 					-- This swing resolved just now, so its on-hit procs may follow.
 					swingCarry.procHits = 0
 				end
-				local autoSpell = (autoAttackMelee or safeIsCurrentSpell(AUTO_ATTACK_SPELL_ID))
-					and AUTO_ATTACK_SPELL_ID or AUTO_SHOT_SPELL_ID
+				-- The consuming stamp names the weapon: Ranged (2) is the auto shot, either
+				-- melee hand is the auto attack. The beat fallback has no stamp, so it
+				-- keeps the current-spell heuristic.
+				local autoSpell
+				if matchedSwingKind == 2 then
+					autoSpell = AUTO_SHOT_SPELL_ID
+				elseif matchedSwingKind ~= nil then
+					autoSpell = AUTO_ATTACK_SPELL_ID
+				else
+					autoSpell = (autoAttackMelee or safeIsCurrentSpell(AUTO_ATTACK_SPELL_ID))
+						and AUTO_ATTACK_SPELL_ID or AUTO_SHOT_SPELL_ID
+				end
 				return true, true, autoSpell
 			end
 		end
@@ -4084,10 +5003,10 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 		-- The only admissible moment is the one the client itself reported for YOUR swing
 		-- (C_SwingTimer PLAYER_SWING). The attack-speed beat is an inference and never opens this
 		-- window: a hit admitted here has to be vouched for by the client, not by a guess.
-		local since = now - swingCarry.playerSwingAt
+		local since = now - lastPlayerSwingAt
 		local isProcAction = (action ~= "PERIODIC") and (action ~= "RANGE") and (action ~= "SWING")
 		if isProcAction and (action == "SPELL" or not isPhysical)
-			and swingCarry.playerSwingAt > 0 and since >= 0 and since <= SWING_WINDOW.PROC
+			and lastPlayerSwingAt > 0 and since >= 0 and since <= SWING_WINDOW.PROC
 			and swingCarry.procHits < SWING_WINDOW.MAX_PROC_HITS
 		then
 			swingCarry.procHits = swingCarry.procHits + 1
@@ -4124,12 +5043,18 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 		end
 		if petReady then
 			lastPetFallbackAt = now
+			local d = NameplateSCT.diagnostics
+			if d then d.petAdmitted = (d.petAdmitted or 0) + 1 end
 			return true, false, nil
 		end
 	end
 
 	if hasDot and isMiss then
 		return true, false, nil
+	end
+
+	if waitingForSwing then
+		return false, false, nil, "waiting for player swing"
 	end
 
 	return false, false, nil
@@ -4192,7 +5117,7 @@ function NameplateSCT:DrawHeal(unit, amount, crit, spellId, guid, spellName)
 	if not size or size < 5 then size = 5 end
 
 	local red, green, blue = self:GetHealColor(crit)
-	self:DisplayText(guid, text, size, animation, spellId, crit and true or false, spellName, unit, red, green, blue)
+	self:DisplayText(guid, text, size, animation, spellId, crit and true or false, spellName, unit, red, green, blue, "heal")
 end
 
 --- Combat-log heals: the destination GUID names the unit that was healed.
@@ -4222,6 +5147,8 @@ end
 
 function NameplateSCT:UNIT_COMBAT(event, unit, action, flagText, amount, schoolMask)
 	if event ~= "UNIT_COMBAT" then return end
+	-- An expired tight probe restores the shipping window before this hit is matched.
+	self:SetSwingProbe()
 	local d = self.diagnostics
 	if d then
 		d.events = d.events + 1; d.lastEvent = GetTime()
@@ -4229,6 +5156,10 @@ function NameplateSCT:UNIT_COMBAT(event, unit, action, flagText, amount, schoolM
 	if not unit or not action then return end
 	if isSecretValue(unit) or isSecretValue(action) then return end
 	if d then d.actions[action] = (d.actions[action] or 0) + 1 end
+	if d then
+		d.units = d.units or {}
+		d.units[unit] = (d.units[unit] or 0) + 1
+	end
 	-- A raid or group member's own hit, or the damage they take, must never be drawn: only
 	-- your numbers are shown. The guard reads the unit token, compares it with the player
 	-- through UnitIsUnit's precondition, and caches the plain answer.
@@ -4243,7 +5174,10 @@ function NameplateSCT:UNIT_COMBAT(event, unit, action, flagText, amount, schoolM
 	if isHeal and not profile.showHealing then return countDrop("healing is off") end
 	if isMiss and not profile.showMisses then return countDrop("misses off") end
 
-	local category = (not isHeal and not isMiss) and DAMAGE_CATEGORY[action] or nil
+	-- WOUND is every kind of damage at once, so its switch cannot be chosen before
+	-- attribution knows which stamp or cast produced the hit; the post-attribution
+	-- gate below applies the matching switch.
+	local category = (not isHeal and not isMiss and action ~= "WOUND") and DAMAGE_CATEGORY[action] or nil
 	if category and not self:IsHitCategoryEnabled(category) then return countDrop("that kind of damage is off") end
 
 	-- The client says whether the hit was a crit. Forever does not expose a combat log, but
@@ -4262,7 +5196,10 @@ function NameplateSCT:UNIT_COMBAT(event, unit, action, flagText, amount, schoolM
 		if answered and isSelf then
 			isPlayer = true
 			unit = "player"
-		elseif derivedToken then
+		elseif derivedToken and unit ~= "pettarget" then
+			-- "pettarget" is the one derived alias that names your own damage source's
+			-- victim; it proceeds (its plate resolves via includeForbidden) and strict
+			-- attribution still gates it to the pet interval. Every other alias drops.
 			return countDrop("target-of-target is not you")
 		end
 	end
@@ -4336,8 +5273,51 @@ function NameplateSCT:UNIT_COMBAT(event, unit, action, flagText, amount, schoolM
 		okDamage, isAutoAttack, matchedDamageSpellId, dropReason =
 			isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onTarget, isMiss, profile)
 		if not okDamage then
+			if dropReason == "waiting for player swing" then
+				-- Queue (FIFO) for the stamp that confirms it. The amount is stored by
+				-- identity only — never tested, compared or formatted — and the entry
+				-- expires SWING_WINDOW.REVERSE after arrival, at the next swing.
+				local queue = swingCarry.pendingHits
+				if not queue then
+					queue = {}
+					swingCarry.pendingHits = queue
+				end
+				queue[#queue + 1] = {
+					unit = unit,
+					action = action,
+					flagText = flagText,
+					amount = amount,
+					schoolMask = schoolMask,
+					plate = plate,
+					at = now,
+				}
+				-- Bounded: a flood of unconfirmed hits keeps only the freshest few,
+				-- which are the only ones a near-future stamp can still confirm.
+				while #queue > 4 do
+					table.remove(queue, 1)
+				end
+				return countDrop(dropReason)
+			end
 			return countDrop(dropReason or "not your damage")
 		end
+	end
+
+	-- Post-attribution switch for WOUND (see the pre-gate): the stamp kind that admitted
+	-- the hit names its switch. Ranged auto-attacks carry AUTO_SHOT_SPELL_ID (75; likewise
+	-- the wand/throw auto-repeat ids), melee carries AUTO_ATTACK_SPELL_ID (6603), damage
+	-- you take is melee-gated as before, and a cast-admitted hit is spell damage.
+	if action == "WOUND" and not isHeal and not isMiss then
+		local woundCategory
+		if isAutoAttack then
+			woundCategory = (matchedDamageSpellId == AUTO_SHOT_SPELL_ID
+				or matchedDamageSpellId == 5019 or matchedDamageSpellId == 3018
+				or matchedDamageSpellId == 2764) and "showRangedDamage" or "showMeleeDamage"
+		elseif isPlayer then
+			woundCategory = "showMeleeDamage"
+		else
+			woundCategory = "showSpellDamage"
+		end
+		if not self:IsHitCategoryEnabled(woundCategory) then return countDrop("that kind of damage is off") end
 	end
 
 	modernLastHit[key] = { action = action, time = now, unit = unit }
@@ -4370,7 +5350,7 @@ function NameplateSCT:UNIT_COMBAT(event, unit, action, flagText, amount, schoolM
 		if d then d.misses = d.misses + 1 end
 		local red, green, blue = hexToRGB(color)
 		self:DisplayText(nil, MISS_EVENT_STRINGS[action] or L["Missed"], size, animation,
-			matchedDamageSpellId or recentAttributedSpell(), true, nil, unit, red, green, blue)
+			matchedDamageSpellId or recentAttributedSpell(), true, nil, unit, red, green, blue, "miss")
 		return
 	end
 
@@ -4412,7 +5392,7 @@ function NameplateSCT:UNIT_COMBAT(event, unit, action, flagText, amount, schoolM
 	local colorSpellName = autoattack and "melee" or nil
 	local red, green, blue = self:GetTextColor(isPlayer, schoolMask, colorSpellName, crit)
 	self:DisplayText(nil, text, size, animation, matchedDamageSpellId or recentAttributedSpell(), crit, nil, unit, red,
-		green, blue)
+		green, blue, "damage")
 end
 
 -------------
@@ -4624,7 +5604,7 @@ function NameplateSCT:DamageEvent(guid, spellName, amount, overkill, school, cri
 		text = L["%s (O: %s)"]:format(text, self:truncateText(overkill))
 		self:DisplayTextOverkill(guid, text, size, animation, spellId, pow, spellName, red, green, blue)
 	else
-		self:DisplayText(guid, text, size, animation, spellId, pow, spellName, nil, red, green, blue)
+		self:DisplayText(guid, text, size, animation, spellId, pow, spellName, nil, red, green, blue, "damage")
 	end
 end
 
@@ -4672,7 +5652,7 @@ function NameplateSCT:MissEvent(guid, spellName, missType, spellId)
 	end
 	local red, green, blue = hexToRGB(color)
 
-	self:DisplayText(guid, text, size, animation, spellId, pow, spellName, nil, red, green, blue)
+	self:DisplayText(guid, text, size, animation, spellId, pow, spellName, nil, red, green, blue, "miss")
 end
 
 -- The icon only needs a hint: the spell id first, then the name. A secret name must never reach
@@ -4687,7 +5667,7 @@ local function iconTexture(spellId, spellName)
 	return nil
 end
 
-function NameplateSCT:DisplayText(guid, text, size, animation, spellId, pow, spellName, unitOverride, red, green, blue)
+function NameplateSCT:DisplayText(guid, text, size, animation, spellId, pow, spellName, unitOverride, red, green, blue, kind)
 	local fontString
 	local icon
 	local unit = unitOverride
@@ -4747,6 +5727,7 @@ function NameplateSCT:DisplayText(guid, text, size, animation, spellId, pow, spe
 		fontString.startHeight = fontString.NSCTFontSize or 5
 	end
 	fontString.pow = pow
+	fontString.nsctKind = kind
 
 	fontString.unit = unit
 	fontString.guid = guid
@@ -4901,6 +5882,7 @@ function NameplateSCT:DisplayTextOverkill(guid, text, size, animation, spellId, 
 		fontString.startHeight = fontString.NSCTFontSize or 5
 	end
 	fontString.pow = pow
+	fontString.nsctKind = "damage"
 
 	fontString.unit = "player"
 	fontString.guid = guid
@@ -4968,15 +5950,15 @@ local menu = {
 		},
 		openDashboard = {
 			type = 'execute',
-			name = "Open NameplateSCT dashboard",
-			desc = "Opens the settings window. /nsct opens the same window.",
+			name = L["Open NameplateSCT dashboard"],
+			desc = L["Opens the settings window. /nsct opens the same window."],
 			func = function() NameplateSCT:OpenMenu() end,
 			order = 2,
 			width = "full",
 		},
 		whereSettingsLive = {
 			type = 'description',
-			name = "Every setting, the profiles and the live combat-source counters are in that window.",
+			name = L["Every setting, the profiles and the live combat-source counters are in that window."],
 			order = 3,
 			width = "full",
 		},
@@ -5032,8 +6014,8 @@ if isMidnight then
 		},
 		openDashboard = {
 			type = 'execute',
-			name = "Open NameplateSCT dashboard",
-			desc = "Opens the settings window. /nsct opens the same window.",
+			name = L["Open NameplateSCT dashboard"],
+			desc = L["Opens the settings window. /nsct opens the same window."],
 			func = function() NameplateSCT:OpenMenu() end,
 			order = 7,
 			width = "full",
@@ -5057,7 +6039,7 @@ function NameplateSCT:OpenMenu()
 	local openDashboard = self.OpenDashboard
 	if not openDashboard then
 		if self.Print then
-			self:Print("the settings window did not load; the NameplateSCT section in the AddOns options opens it.")
+			self:Print(L["the settings window did not load; the NameplateSCT section in the AddOns options opens it."])
 		end
 		self:OpenLegacyOptions()
 		return
@@ -5065,7 +6047,7 @@ function NameplateSCT:OpenMenu()
 
 	local opened, err = pcall(openDashboard, self)
 	if not opened and self.Print then
-		self:Print("could not open the settings window: " .. tostring(err))
+		self:Print((L["could not open the settings window: %s"]):format(tostring(err)))
 	end
 end
 

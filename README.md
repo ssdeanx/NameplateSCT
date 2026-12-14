@@ -2,9 +2,9 @@
 
 <p style="text-align:center;">**Your damage numbers, on the nameplate they actually landed on.**</p>
 
-<p style="text-align:center;">[![Version](https://img.shields.io/badge/version-1.76-FF8D0A?style=for-the-badge)](CHANGELOG.md) [![License](https://img.shields.io/badge/license-MIT-3DA639?style=for-the-badge)](LICENSE) [![Lua](https://img.shields.io/badge/Lua-5.1-2C2D72?style=for-the-badge)](https://www.lua.org/) [![Clients](<https://img.shields.io/badge/WoW-Retail | Classic | Forever-4A90D9?style=for-the-badge>)](#-compatibility) [![Checks](<https://img.shields.io/badge/offline checks-492 passing-3DA639?style=for-the-badge>)](Tests/run.sh) [![Discord](<https://img.shields.io/badge/Discord-Join the server-5865F2?style=for-the-badge&logo=discord&logoColor=white>)](https://discord.gg/xJBnDmv59)</p>
+<p style="text-align:center;">[![Version](https://img.shields.io/badge/version-1.77-FF8D0A?style=for-the-badge)](CHANGELOG.md) [![License](https://img.shields.io/badge/license-MIT-3DA639?style=for-the-badge)](LICENSE) [![Lua](https://img.shields.io/badge/Lua-5.1-2C2D72?style=for-the-badge)](https://www.lua.org/) [![Clients](<https://img.shields.io/badge/WoW-Retail | Classic | Forever-4A90D9?style=for-the-badge>)](#-compatibility) [![Checks](<https://img.shields.io/badge/offline checks-685 passing-3DA639?style=for-the-badge>)](Tests/run.sh) [![Discord](<https://img.shields.io/badge/Discord-Join the server-5865F2?style=for-the-badge&logo=discord&logoColor=white>)](https://discord.gg/xJBnDmv59)</p>
 
-**Version 1.76** · MIT · Lua 5.1 · Retail / Classic / Forever · 492 offline checks
+**Version 1.77** · MIT · Lua 5.1 · Retail / Classic / Forever · 685 offline checks
 
 ![NameplateSCT](https://media.forgecdn.net/attachments/2211/911/image-png.png)
 
@@ -51,15 +51,28 @@ plate — and an optional screen area for when you play without nameplates.
 
 🧹 **No clutter** — one self-contained addon; libraries are vendored, no external dependencies.
 
-## 🆕 What's new in 1.76
+## 🆕 What's new in 1.77
 
-Integrates **LibAnimate** for keyframe-driven animations and smooth anchor reflow, and fixes overlapping numbers in **ClassicNumbers** and **Classic**.
+White damage is reliable again on every client (including Forever), the dashboard is regrouped with animation quick controls and a new logo, sliders become progress bars you can type into, travel distances are tunable, and a What's New popup summarises every update.
 
-- **LibAnimate integration (`embeds.xml`, `NameplateSCT.lua`)** — drives `classicnumbers`, `classic`, `verticalUp`, `verticalDown`, and `rainfall` via custom keyframe animations (with `easeOutBack` crit pops and `LibAnimate:SlideAnchor` reflow).
+- **White damage restored (`NameplateSCT.lua`)** — the 1.76 swing-stamp hardening ships switched on: auto-attacks draw reliably solo and in groups/raids.
+- **What's New popup (`Options/Settings.lua`, `NameplateSCT.lua`)** — opens once per version with the release notes; toggle it in the popup footer or on the About page, and reopen it on demand from About.
+- **Dashboard regrouped, progress-bar sliders (`Options/Widgets.lua`, `Options/Settings.lua`)** — accent-banded section headers, animation quick controls on the dashboard, and sliders that fill, accept typed values, step with the wheel (Shift for five steps), reset on right-click, and dot values that differ from their default. Switch knobs slide, and the scrollbar thumb drags.
+- **Travel distances (`NameplateSCT.lua`, `Options/Settings.lua`)** — vertical and classic travel are settings now (defaults 75 and 32), clamped at read so they always match the sliders.
+- **New logo** — NAMEPLATE SCT artwork in the dashboard header and the addon icon.
+- **All seven client TOCs report 1.77.** The in-game About page and sidebar read that metadata directly.
+- **Verification is current:** `wowlua_ls check .` passes with no errors or warnings, `luac5.1 -p` passes on all Lua files, and `bash Tests/run.sh` passes 685 checks.
+
+## 📋 Earlier in 1.76
+
+Integrates **LibAnimate** for keyframe-driven animations and smooth anchor reflow, fixes overlapping numbers in **ClassicNumbers** and **Classic**, and hardens Forever melee white-swing attribution for solo and group/raid play.
+
+- **LibAnimate integration (`embeds.xml`, `NameplateSCT.lua`, `Libs/LibAnimate/LibAnimate.lua`)** — drives `classicnumbers`, `classic`, `verticalUp`, `verticalDown`, and `rainfall` directly on each `FontString` via `LibAnimate:Animate` and `LibAnimate:SlideAnchor` with zero-GC state pooling and pre-resolved easings.
 - **Dashboard & UI polish (`Options/Settings.lua`, `Options/Widgets.lua`)** — subtle `LibAnimate` entrance, page-switch, KPI-card, status-bar, and dropdown-menu transitions.
 - **Unified non-overlapping group (`LayoutClassicGroup`)** — all hit types using `classicnumbers` on the same anchor share one dynamically-reflowing 3-column grid, and rapid `classic` hits push older numbers upward so they never overlap.
+- **Forever white-swing reliability & group hardening (`NameplateSCT.lua`)** — per-hand/type `PLAYER_SWING` stamps pinned to the target nameplate, bidirectional `UNIT_COMBAT` ↔ `PLAYER_SWING` matching, target-plate fallback when `CanCompareUnitTokens` refuses `UnitIsUnit`, and removal of the `GLANCING` raid leak.
 - **All seven client TOCs report 1.76.** The in-game About page and sidebar read that metadata directly.
-- **Verification is current:** `wowlua_ls check .` and `wowlua_ls check Libs/LibAnimate/` pass with no errors or warnings, `luac5.1 -p` passes on all Lua files, and `bash Tests/run.sh` passes 492 checks.
+- **Verification is current:** `wowlua_ls check .` and `wowlua_ls check Libs/LibAnimate/` pass with no errors or warnings, `luac5.1 -p` passes on all Lua files, and `bash Tests/run.sh` passes 532 checks.
 
 ## 📋 Earlier in 1.75
 
@@ -186,7 +199,7 @@ were.
 
 The dashboard is a diagnostic tool, not just a settings page.
 
-**Seven automatic checks** run continuously, each with a colour and a one-line fix:
+**Nine automatic checks** run continuously, each with a colour and a one-line fix:
 
 ✅ Addon enabled.
 
@@ -196,7 +209,12 @@ The dashboard is a diagnostic tool, not just a settings page.
 
 ✅ Combat events arriving in the last 15 seconds.
 
-✅ Numbers reaching the screen in the last 15 seconds.
+✅ Your swings detected — `PLAYER_SWING` stamps arriving at all (without them no white hit can be attributed).
+
+✅ Numbers reaching the screen in the last 15 seconds — the hint names *why* swings are being discarded
+(no live stamp, stale stamp, wrong plate, wrong kind) instead of just pointing at the last drop.
+
+✅ Pet target identified — answered comparisons or plain-name fallback matches, with refusal counts.
 
 ✅ Blizzard's own text not doubling up — read from the client's own combat-text frame, not from the
 addon's CVar write.
@@ -258,7 +276,7 @@ icons only, borderless, scaled, and skinned by Masque if it is installed.
 
 | Style | Motion |
 | :--- | :--- |
-| **Vertical Up** | Rises straight up with an ease-out. |
+| **Vertical Up** | Rises straight up, gathering speed. |
 | **Vertical Down** | Falls straight down. |
 | **Fountain** | Arcs out and over, then falls back. |
 | **Rainfall** | Drifts down from a scatter, with a random start. |
@@ -266,11 +284,20 @@ icons only, borderless, scaled, and skinned by Masque if it is installed.
 | **Arc** | Rises and sweeps out to one side, easing to a stop. |
 | **Sway** | Rises while drifting out to one side and back to centre. |
 | **Wave** | Rises while oscillating through two lateral passes. |
+| **Zoom** | Pops in small and zooms to full size while rising. |
+| **Bounce** | Bounces in, settles, then rises away. |
+| **Drift** | Fades in from below, drifting up. |
+| **Shake** | Shakes in place while rising slightly. |
+| **Jackpot** | Pops from tiny to full size with a settle. |
 | **Classic** | A straight, linear rise, like the classic floating combat text. |
+| **ClassicNumbers** | Hits spread into a grid that reflows as more land. |
 | **Disabled** | No animation for that hit type. |
 
 Every style uses your **Animation speed** setting for its duration, and the number keeps your
-offsets, jitter, alpha, strata, icons and sizing.
+offsets, jitter, alpha, strata, icons and sizing. The Dashboard and the Animations page both
+carry a live preview grid looping every style (normal hits, crits, heals and misses in
+rotation), and the Animations page's **Travel & Shape** section tunes each style's own travel:
+arc sweep, sway and wave widths, fireworks travel and rainfall fall.
 
 ## 📍 Where numbers about you are mounted
 
@@ -373,7 +400,7 @@ Most players want **Fountain** for abilities and **Vertical Up** for crits, whic
 
 ## 🧪 Quality
 
-🧪 **454 offline checks** drive real events through the combat path: event source, secret values,
+🧪 **685 offline checks** drive real events through the combat path: event source, secret values,
 de-duplication, misses, thresholds, off-target styling, the shadow, the preview, the settings
 audit and the window itself.
 
@@ -457,7 +484,7 @@ Once the code is stable, run the final gates:
 
 ```bash
 wowlua_ls check .                          # final whole-addon diagnostics
-bash Tests/run.sh                          # 454 runtime checks
+bash Tests/run.sh                          # 685 runtime checks
 shopt -s globstar nullglob
 luac5.1 -p **/*.lua                        # syntax for addon, tests, and vendored libraries
 ```

@@ -8,8 +8,8 @@
 
 ---@class LibAnimate
 ---@field animations table<string, AnimationDefinition> Registered animation definitions
----@field activeAnimations table<Frame, AnimationState> Currently running animations
----@field animationQueues table<Frame, any> Active animation queues
+---@field activeAnimations table<Frame|FontString, AnimationState> Currently running animations
+---@field animationQueues table<Frame|FontString, any> Active animation queues
 ---@field driverFrame Frame? Shared OnUpdate driver frame
 ---@field _startQueueEntry (fun(self: LibAnimate, frame: Frame))? Internal queue starter
 ---@field easings table<string, fun(t: number): number> Named easing presets
@@ -17,12 +17,12 @@
 ---@field ApplyEasing fun(easing: EasingSpec, t: number): number
 ---@field RegisterAnimation fun(self: LibAnimate, name: string, definition: AnimationDefinition)
 ---@field GetAnimationInfo fun(self: LibAnimate, name: string): AnimationDefinition?
----@field Animate fun(self: LibAnimate, frame: Frame, name: string, opts: AnimateOpts?): boolean
----@field Stop fun(self: LibAnimate, frame: Frame)
----@field IsAnimating fun(self: LibAnimate, frame: Frame): boolean
----@field SlideAnchor fun(self: LibAnimate, frame: Frame, newX: number, newY: number, duration: number)
+---@field Animate fun(self: LibAnimate, frame: Frame|FontString, name: string, opts: AnimateOpts?): boolean
+---@field Stop fun(self: LibAnimate, frame: Frame|FontString)
+---@field IsAnimating fun(self: LibAnimate, frame: Frame|FontString): boolean
+---@field SlideAnchor fun(self: LibAnimate, frame: Frame|FontString, newX: number, newY: number, duration: number)
 
-local MAJOR, MINOR = "LibAnimate", 1
+local MAJOR, MINOR = "LibAnimate", 3
 local lib = LibStub:NewLibrary(MAJOR, MINOR) --[[@as LibAnimate?]]
 if not lib then return end
 
@@ -31,6 +31,9 @@ if not lib then return end
 ---@field defaultDuration number? Default duration in seconds
 ---@field defaultDistance number? Default translation distance in pixels
 ---@field keyframes Keyframe[] Ordered list of keyframes (progress 0.0 to 1.0)
+---@field _resolvedEasings table<integer, fun(t: number): number>? Cached pre-resolved easing functions
+---@field _hasScale boolean? Cached flag whether any keyframe defines scale
+---@field _hasTranslate boolean? Cached flag whether any keyframe defines translateX/Y
 
 ---@class Keyframe
 ---@field progress number Normalized time position (0.0 to 1.0)
@@ -49,6 +52,11 @@ if not lib then return end
 ---@field delay number? Delay in seconds before animation starts (default 0)
 ---@field repeatCount number? Number of times to play (0 = infinite, nil/1 = once)
 ---@field onFinished fun(frame: Frame)? Callback fired when the animation completes naturally
+---@field anchorPoint string? Optional anchor point override (skips frame:GetPoint() for restricted anchors)
+---@field anchorRelativeTo ScriptRegion? Optional relative-to region override
+---@field anchorRelativePoint string? Optional relative point override
+---@field anchorX number? Optional anchor X offset override
+---@field anchorY number? Optional anchor Y offset override
 
 --- Configuration for a single step in an animation queue.
 ---@class QueueEntry
@@ -120,6 +128,18 @@ local table_remove = table.remove
 lib.animations = lib.animations or {}
 lib.activeAnimations = lib.activeAnimations or {}
 lib.animationQueues = lib.animationQueues or {}
+
+---@type AnimationState[]
+local statePool = {}
+
+---@param state AnimationState?
+local function releaseState(state)
+    if not state or #statePool >= 64 then return end
+    for k in pairs(state) do
+        state[k] = nil
+    end
+    statePool[#statePool + 1] = state
+end
 
 if not lib.driverFrame then
     lib.driverFrame = CreateFrame("Frame")
@@ -393,7 +413,7 @@ end
 --- - Translate is only applied when `state.hasTranslate` is true
 --- - Scale is only applied when `state.hasScale` is true, and is relative
 ---   to `state.originalScale` so user-configured scale is preserved
----@param frame Frame The frame being animated
+---@param frame Frame|FontString The frame being animated
 ---@param state AnimationState The active animation state
 ---@param tx number Interpolated translateX (fraction of distance)
 ---@param ty number Interpolated translateY (fraction of distance)
@@ -409,7 +429,7 @@ local function ApplyToFrame(frame, state, tx, ty, sc, al)
             state.anchorX + offsetX, state.anchorY + offsetY)
     end
 
-    if state.hasScale then
+    if state.hasScale and frame.SetScale then
         local finalScale = sc * (state.originalScale or 1)
         if finalScale < 0.001 then finalScale = 0.001 end
         frame:SetScale(finalScale)
@@ -475,17 +495,19 @@ driverFrame:SetScript("OnUpdate", function()
                     GetProperty(kf2, "alpha"), easedT
                 )
 
-                -- SlideAnchor interpolation: smoothly move base anchor
+                -- SlideAnchor interpolation: smoothly move base anchor with easeOutCubic
                 if state.slideStartTime then
                     local slideElapsed = now - state.slideStartTime
                     local slideProgress = math_min(
                         slideElapsed / state.slideDuration, 1.0
                     )
+                    local inv = 1 - slideProgress
+                    local slideEased = 1 - inv * inv * inv
                     state.anchorX = Lerp(
-                        state.slideFromX, state.slideToX, slideProgress
+                        state.slideFromX, state.slideToX, slideEased
                     )
                     state.anchorY = Lerp(
-                        state.slideFromY, state.slideToY, slideProgress
+                        state.slideFromY, state.slideToY, slideEased
                     )
                     -- Clear slide state when complete
                     if slideProgress >= 1.0 then
@@ -546,6 +568,7 @@ driverFrame:SetScript("OnUpdate", function()
                     }
                 else
                     lib.activeAnimations[frame] = nil
+                    releaseState(state)
                 end
             end
         end
@@ -561,6 +584,7 @@ driverFrame:SetScript("OnUpdate", function()
                 end
                 if lib.activeAnimations[cb.frame] == cb.state then
                     lib.activeAnimations[cb.frame] = nil
+                    releaseState(cb.state)
                 end
             end
         end
@@ -633,37 +657,46 @@ function lib:Animate(frame, name, opts)
         error("LibAnimate: Animation duration must be greater than 0", 2)
     end
 
-    -- Capture current anchor
-    local pt, rel, relPt, x, y = frame:GetPoint()
-    if not pt then
-        error("LibAnimate: Frame has no anchor point set", 2)
-    end
-
-    local originalScale = frame:GetScale()
-    local originalAlpha = frame:GetAlpha()
-
-    -- Pre-resolve easing functions to avoid per-tick allocation.
-    -- Convention: kf.easing applies to the segment STARTING at that keyframe
-    -- (i.e., the easing from kf[i] to kf[i+1] is defined on kf[i]).
-    local resolvedEasings = {}
-    for i, kf in ipairs(def.keyframes) do
-        if kf.easing then
-            if type(kf.easing) == "string" then
-                resolvedEasings[i] = lib.easings[kf.easing] or lib.easings.linear
-            elseif type(kf.easing) == "table" then
-                resolvedEasings[i] = CubicBezier(kf.easing[1], kf.easing[2], kf.easing[3], kf.easing[4])
-            end
+    -- Capture current anchor (or use explicit overrides when anchored to a restricted region)
+    local pt, rel, relPt, x, y
+    if opts.anchorPoint then
+        pt = opts.anchorPoint
+        rel = opts.anchorRelativeTo
+        relPt = opts.anchorRelativePoint or opts.anchorPoint
+        x = opts.anchorX or 0
+        y = opts.anchorY or 0
+    else
+        pt, rel, relPt, x, y = frame:GetPoint()
+        if not pt then
+            error("LibAnimate: Frame has no anchor point set", 2)
         end
     end
 
-    -- Determine which properties the animation actually defines.
-    -- Alpha is always animated (backward compatible: slide animations rely
-    -- on the default alpha=1.0 being applied every tick).
-    -- Scale and translate are conditional to avoid overriding user-configured values.
-    local hasScale, hasTranslate = false, false
-    for _, kf in ipairs(def.keyframes) do
-        if kf.scale ~= nil then hasScale = true end
-        if kf.translateX ~= nil or kf.translateY ~= nil then hasTranslate = true end
+    local originalScale = frame.GetScale and frame:GetScale() or 1
+    local originalAlpha = frame:GetAlpha()
+
+    -- Reuse cached pre-resolved easings and property flags from RegisterAnimation
+    -- to avoid per-animation table and closure allocations on hot combat paths.
+    local resolvedEasings = def._resolvedEasings
+    local hasScale = def._hasScale
+    local hasTranslate = def._hasTranslate
+    if not resolvedEasings then
+        resolvedEasings = {}
+        hasScale, hasTranslate = false, false
+        for i, kf in ipairs(def.keyframes) do
+            if kf.easing then
+                if type(kf.easing) == "string" then
+                    resolvedEasings[i] = lib.easings[kf.easing] or lib.easings.linear
+                elseif type(kf.easing) == "table" then
+                    resolvedEasings[i] = CubicBezier(kf.easing[1], kf.easing[2], kf.easing[3], kf.easing[4])
+                end
+            end
+            if kf.scale ~= nil then hasScale = true end
+            if kf.translateX ~= nil or kf.translateY ~= nil then hasTranslate = true end
+        end
+        def._resolvedEasings = resolvedEasings
+        def._hasScale = hasScale
+        def._hasTranslate = hasTranslate
     end
 
     local delay = opts.delay or 0
@@ -677,27 +710,26 @@ function lib:Animate(frame, name, opts)
     end
 
     ---@type AnimationState
-    local state = {
-        definition = def,
-        keyframes = def.keyframes,
-        startTime = GetTime(),
-        duration = duration,
-        distance = opts.distance or def.defaultDistance or 0,
-        delay = delay,
-        repeatCount = repeatCount,
-        currentRepeat = 1,
-        onFinished = opts.onFinished,
-        anchorPoint = pt,
-        anchorRelativeTo = rel,
-        anchorRelativePoint = relPt,
-        anchorX = x or 0,
-        anchorY = y or 0,
-        originalScale = originalScale,
-        originalAlpha = originalAlpha,
-        hasScale = hasScale,
-        hasTranslate = hasTranslate,
-        resolvedEasings = resolvedEasings,
-    }
+    local state = table_remove(statePool) or ({} --[[@as AnimationState]])
+    state.definition = def
+    state.keyframes = def.keyframes
+    state.startTime = GetTime()
+    state.duration = duration
+    state.distance = opts.distance or def.defaultDistance or 0
+    state.delay = delay
+    state.repeatCount = repeatCount
+    state.currentRepeat = 1
+    state.onFinished = opts.onFinished
+    state.anchorPoint = pt
+    state.anchorRelativeTo = rel
+    state.anchorRelativePoint = relPt
+    state.anchorX = x or 0
+    state.anchorY = y or 0
+    state.originalScale = originalScale
+    state.originalAlpha = originalAlpha
+    state.hasScale = hasScale == true
+    state.hasTranslate = hasTranslate == true
+    state.resolvedEasings = resolvedEasings
 
     lib.activeAnimations[frame] = state
     driverFrame:Show()
@@ -737,12 +769,13 @@ function lib:Stop(frame)
         frame:SetPoint(state.anchorPoint, state.anchorRelativeTo, state.anchorRelativePoint,
             state.anchorX, state.anchorY)
     end
-    if state.hasScale then
+    if state.hasScale and frame.SetScale then
         frame:SetScale(state.originalScale)
     end
     frame:SetAlpha(state.originalAlpha)
 
     lib.activeAnimations[frame] = nil
+    releaseState(state)
 
     if not next(lib.activeAnimations) then
         driverFrame:Hide()
@@ -780,7 +813,7 @@ end
 --- with an internal onFinished that advances the queue.
 --- Exposed as lib._startQueueEntry for internal use by SkipToEntry/RemoveQueueEntry.
 ---@param self LibAnimate
----@param frame Frame The frame being animated
+---@param frame Frame|FontString The frame being animated
 local function StartQueueEntry(self, frame)
     local queue = self.animationQueues[frame]
     if not queue then return end
@@ -1351,6 +1384,24 @@ function lib:RegisterAnimation(name, definition)
     if definition.defaultDuration and definition.defaultDuration <= 0 then
         error("LibAnimate: defaultDuration must be greater than 0", 2)
     end
+
+    -- Pre-resolve easings and animated-property flags once at registration time.
+    local resolvedEasings = {}
+    local hasScale, hasTranslate = false, false
+    for i, kf in ipairs(keyframes) do
+        if kf.easing then
+            if type(kf.easing) == "string" then
+                resolvedEasings[i] = lib.easings[kf.easing] or lib.easings.linear
+            elseif type(kf.easing) == "table" then
+                resolvedEasings[i] = CubicBezier(kf.easing[1], kf.easing[2], kf.easing[3], kf.easing[4])
+            end
+        end
+        if kf.scale ~= nil then hasScale = true end
+        if kf.translateX ~= nil or kf.translateY ~= nil then hasTranslate = true end
+    end
+    definition._resolvedEasings = resolvedEasings
+    definition._hasScale = hasScale
+    definition._hasTranslate = hasTranslate
 
     lib.animations[name] = definition
 end

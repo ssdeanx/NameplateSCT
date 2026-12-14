@@ -1,8 +1,8 @@
 --------------------------------------------------------------------------------
 -- NameplateSCT options: widget toolkit
 --------------------------------------------------------------------------------
--- Visual language adapted from PlateSCT's "Ember" settings design: warm near-black
--- surfaces, a single gold accent, Source Sans 3 typography, 32px control rows and
+-- Visual language adapted from PlateSCT's "Ember" settings design: neutral near-black
+-- surfaces, a single amber accent, Source Sans 3 typography, 32px control rows and
 -- 12px row padding. Deliberately self-contained (no AceGUI, no SetBackdrop, no
 -- retail-only menu API) so the same code path runs on Era through Midnight.
 
@@ -16,49 +16,58 @@ if not NS then return end
 local W = {}
 NS.W = W
 
+local L = NS.L
+local function tr(key)
+	return (L and rawget(L, key)) or key
+end
+
 local MEDIA = "Interface\\AddOns\\NameplateSCT\\Media\\"
 local WHITE = "Interface\\Buttons\\WHITE8X8"
 
--- Palette: sampled from this addon's own logo (logo.png), not from PlateSCT.
--- The artwork is a cool near-black plate with a white wordmark and a scorching
--- orange -> gold -> red SCT mark, so the surfaces stay neutral/cool and the single
--- accent is the logo orange, with the logo red reserved for danger states.
+-- Palette: sampled from this addon's own logo (logo.jpeg), not from PlateSCT.
+-- The artwork is a neutral near-black plate (#0C0C0E) with a white wordmark
+-- (#FEFEFE) and the SCT mark running red-orange -> orange -> amber across the
+-- S, the C and the T (#FC3F01 -> #FB7D02 -> #FC9601, medians over each letter).
+-- So the surfaces are neutral steps up from that plate, the accent sits between
+-- the C and the T, hover lands on the T amber, and the S red-orange is reserved
+-- for danger states.
 local C = {
-	-- surfaces (cool near-black, sampled #12161D / #101318 / #0D1015)
-	window = { 0.078, 0.090, 0.122, 1 },
-	sidebar = { 0.063, 0.075, 0.094, 1 },
-	drawer = { 0.051, 0.063, 0.082, 1 },
-	edge = { 0.180, 0.208, 0.251, 1 },
-	line = { 0.129, 0.153, 0.196, 1 },
-	field = { 0.102, 0.125, 0.165, 1 },
-	fieldHover = { 0.137, 0.169, 0.216, 1 },
-	navActive = { 0.137, 0.169, 0.216, 1 },
-	hover = { 0.098, 0.122, 0.157, 1 },
-	card = { 0.090, 0.110, 0.141, 1 },
+	-- surfaces (neutral steps up from the logo plate #0C0C0E)
+	window = { 0.071, 0.071, 0.078, 1 },
+	sidebar = { 0.055, 0.055, 0.063, 1 },
+	drawer = { 0.043, 0.043, 0.051, 1 },
+	edge = { 0.212, 0.212, 0.224, 1 },
+	line = { 0.157, 0.157, 0.169, 1 },
+	field = { 0.129, 0.129, 0.141, 1 },
+	fieldHover = { 0.173, 0.173, 0.184, 1 },
+	navActive = { 0.173, 0.173, 0.184, 1 },
+	hover = { 0.125, 0.125, 0.137, 1 },
+	card = { 0.114, 0.114, 0.125, 1 },
 
-	-- brand (logo orange #FF8D0A, gold #FECF03, red #E72A2C)
-	accent = { 1.000, 0.553, 0.039, 1 },
-	accentHover = { 1.000, 0.655, 0.200, 1 },
-	accentDown = { 0.851, 0.455, 0.000, 1 },
-	onAccent = { 0.078, 0.063, 0.039, 1 },
-	yellow = { 0.996, 0.812, 0.012, 1 },
-	red = { 0.906, 0.165, 0.173, 1 },
+	-- brand (SCT gradient S #FC3F01 / C #FB7D02 / T #FC9601; accent between C and T)
+	accent = { 1.000, 0.553, 0.004, 1 },
+	accentHover = { 0.988, 0.588, 0.004, 1 },
+	accentDown = { 0.984, 0.490, 0.008, 1 },
+	onAccent = { 0.055, 0.047, 0.039, 1 },
+	yellow = { 0.996, 0.627, 0.000, 1 },
+	red = { 0.988, 0.247, 0.004, 1 },
 
-	-- type (logo white #F4F8FC, neutral greys #D1D5DA / #A0A4A9)
-	text = { 0.910, 0.925, 0.949 },
-	bright = { 0.973, 0.984, 1.000 },
-	navText = { 0.765, 0.792, 0.831 },
-	muted = { 0.600, 0.631, 0.678 },
-	dim = { 0.478, 0.510, 0.561 },
-	disabledText = { 0.341, 0.376, 0.424 },
+	-- type (logo white #FEFEFE, neutral greys)
+	text = { 0.929, 0.933, 0.941 },
+	bright = { 0.996, 0.996, 0.996 },
+	navText = { 0.796, 0.800, 0.808 },
+	muted = { 0.635, 0.639, 0.647 },
+	dim = { 0.545, 0.549, 0.557 },
+	disabledText = { 0.380, 0.380, 0.388 },
 
-	-- states
-	warning = { 0.165, 0.082, 0.071, 1 },
-	warningText = { 1.000, 0.725, 0.659 },
+	-- states (warning tinted from the S red-orange; good stays green -- the logo
+	-- has no green, and a pass state must not read as the amber warning)
+	warning = { 0.180, 0.063, 0.031, 1 },
+	warningText = { 1.000, 0.769, 0.702 },
 	good = { 0.435, 0.816, 0.545 },
-	switchOff = { 0.173, 0.204, 0.247, 1 },
+	switchOff = { 0.208, 0.208, 0.220, 1 },
 	knobOn = { 0.090, 0.067, 0.039, 1 },
-	knobOff = { 0.557, 0.588, 0.631, 1 },
+	knobOff = { 0.592, 0.592, 0.604, 1 },
 	black = { 0, 0, 0, 1 },
 }
 W.C = C
@@ -71,6 +80,13 @@ end
 
 function W.FontPath(role)
 	local locale = GetLocale and GetLocale()
+	if locale == "zhCN" or locale == "zhTW" then
+		-- Bundled WenQuanYi Micro Hei (Apache-2.0; licence in Media/Fonts/): one file with
+		-- full Simplified and Traditional Han coverage, the same approach TacoTip uses.
+		-- Settings text then renders identically on CN and TW clients instead of depending
+		-- on whichever face the client assigned STANDARD_TEXT_FONT.
+		return MEDIA .. "Fonts\\WenQuanYiMicroHei.ttf"
+	end
 	if CJK[locale] then
 		return STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
 	end
@@ -87,7 +103,7 @@ end
 do
 	local loader = CreateFrame("Frame")
 	loader:Hide()
-	for _, file in ipairs({ "SourceSans3-Regular.ttf", "SourceSans3-Medium.ttf", "SourceSans3-Semibold.ttf" }) do
+	for _, file in ipairs({ "SourceSans3-Regular.ttf", "SourceSans3-Medium.ttf", "SourceSans3-Semibold.ttf", "WenQuanYiMicroHei.ttf" }) do
 		local probe = loader:CreateFontString(nil, "ARTWORK")
 		pcall(probe.SetFont, probe, MEDIA .. "Fonts\\" .. file, 13, "")
 		probe:SetText("Aa")
@@ -172,18 +188,36 @@ function W.Title(parent, text, x, y)
 end
 
 function W.Upper(parent, text, x, y, color)
-	local fs = W.Text(parent, string.upper(text), x, y, nil, "semibold", 10, color or C.dim)
+	local locale = GetLocale and GetLocale()
+	local isCJK = CJK[locale]
+	local fs = W.Text(parent, isCJK and text or string.upper(text), x, y, nil, "semibold", isCJK and 11 or 10, color or C.dim)
 	return fs
 end
 
--- Small caps section label with a rule beside it.
+-- Section header: a translucent accent band with a solid pill, the small-caps label
+-- and a hairline rule to the right edge. The 22px band height is the contract the
+-- Settings section() helper advances past (y - 26), so it must not change.
 function W.Section(parent, text, y, width)
-	local label = W.Upper(parent, text, 0, y, C.dim)
+	local bandWidth = width or 0
+	local band = parent:CreateTexture(nil, "BACKGROUND")
+	band:SetSize(bandWidth, 22)
+	band:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, y)
+	band:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.12)
+
+	local pill = parent:CreateTexture(nil, "ARTWORK")
+	pill:SetSize(4, 16)
+	pill:SetPoint("LEFT", band, "LEFT", 2, 0)
+	pill:SetColorTexture(rgb(C.accent))
+
+	local label = W.Upper(parent, text, 0, y, C.bright)
+	label:ClearAllPoints()
+	label:SetPoint("LEFT", pill, "RIGHT", 7, 0)
+
 	local rule = parent:CreateTexture(nil, "ARTWORK")
 	rule:SetColorTexture(rgb(C.line))
 	rule:SetHeight(1)
 	rule:SetPoint("LEFT", label, "RIGHT", 10, 0)
-	rule:SetPoint("RIGHT", parent, "RIGHT", 0, 0)
+	rule:SetPoint("RIGHT", band, "RIGHT", -4, 0)
 	return label
 end
 
@@ -531,13 +565,44 @@ function W.Switch(parent, get, set, tooltip)
 	knob:SetVertexColor(rgb(C.knobOff))
 	button.knob = knob
 
+	-- The knob slides instead of teleporting: knobT is 0 (off) .. 1 (on) and the knob is
+	-- always LEFT-anchored at lerp(3, 25, knobT) -- 44px switch, 3px inset, 16px knob.
+	-- State lives on the button, so a click animates through OnUpdate and stops itself.
+	button.knobT = 0
+	button.knobTarget = 0
+
+	local function placeKnob(btn)
+		local t = btn.knobT or 0
+		btn.knob:ClearAllPoints()
+		btn.knob:SetPoint("LEFT", btn, "LEFT", 3 + 22 * t, 0)
+	end
+	placeKnob(button)
+
 	function button:Refresh()
 		local on = get() and true or false
 		self.on = on
+		self.knobTarget = on and 1 or 0
 		W.Recolor(self, on and C.accent or C.switchOff)
-		self.knob:ClearAllPoints()
-		self.knob:SetPoint(on and "RIGHT" or "LEFT", self, on and "RIGHT" or "LEFT", on and -3 or 3, 0)
 		self.knob:SetVertexColor(rgb(on and C.knobOn or C.knobOff))
+		placeKnob(self)
+		if (self.knobT or 0) ~= self.knobTarget then
+			self:SetScript("OnUpdate", function(btn, elapsed)
+				-- A zero-length tick (first frame, paused driver) settles instantly instead
+				-- of spinning forever without ever reaching the target.
+				if not elapsed or elapsed <= 0 then
+					btn.knobT = btn.knobTarget
+				else
+					local step = elapsed / 0.12
+					if btn.knobT < btn.knobTarget then
+						btn.knobT = math.min(btn.knobTarget, btn.knobT + step)
+					elseif btn.knobT > btn.knobTarget then
+						btn.knobT = math.max(btn.knobTarget, btn.knobT - step)
+					end
+				end
+				placeKnob(btn)
+				if btn.knobT == btn.knobTarget then btn:SetScript("OnUpdate", nil) end
+			end)
+		end
 		refreshEnabledState(self)
 	end
 
@@ -581,60 +646,247 @@ end
 -- Slider
 --------------------------------------------------------------------------------
 
-function W.SliderRow(parent, y, label, minValue, maxValue, step, get, set, width, formatter, isEnabled)
+---@param defaultValue number? Schema default for this path; enables the modified dot and right-click reset.
+function W.SliderRow(parent, y, label, minValue, maxValue, step, get, set, width, formatter, isEnabled, defaultValue)
 	local row = CreateFrame("Frame", nil, parent)
 	row:SetSize(width, 52)
 	row:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, y)
 	rowHover(row)
 
-	local fs = W.Text(row, label, 0, 0, width - 90, "medium", 14, C.text)
+	local fs = W.Text(row, label, 0, 0, width - 150, "medium", 14, C.text)
 	fs:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 8)
 
-	local valueText = W.Text(row, "", width - 70, 0, nil, "medium", 13, C.muted)
-	valueText:SetPoint("TOPRIGHT", row, "TOPRIGHT", -4, 9)
-	valueText:SetJustifyH("RIGHT")
-
+	local sliderWidth = width - 8
 	local slider = CreateFrame("Slider", nil, row)
 	slider:SetOrientation("HORIZONTAL")
-	slider:SetSize(width - 8, 12)
+	slider:SetSize(sliderWidth, 14)
 	slider:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 2, 6)
 	slider:SetMinMaxValues(minValue, maxValue)
 	slider:SetValueStep(step)
 	pcall(slider.SetObeyStepOnDrag, slider, true)
 
-	local track = slider:CreateTexture(nil, "BACKGROUND")
-	track:SetAllPoints(slider)
+	-- Progress-bar shell: the same ring-and-inset painting W.Panel uses, so the track
+	-- reads as a bar with an edge instead of a flat field behind the thumb.
+	local trackRing = slider:CreateTexture(nil, "BACKGROUND", nil, 0)
+	trackRing:SetAllPoints(slider)
+	trackRing:SetTexture(WHITE)
+	trackRing:SetVertexColor(rgb(C.edge))
+
+	local track = slider:CreateTexture(nil, "BACKGROUND", nil, 1)
+	track:SetPoint("TOPLEFT", slider, "TOPLEFT", 1, -1)
+	track:SetPoint("BOTTOMRIGHT", slider, "BOTTOMRIGHT", -1, 1)
 	track:SetTexture(WHITE)
 	track:SetVertexColor(rgb(C.field))
 
+	-- Progress fill inside the track, with a gloss line along its top. Textures, not a
+	-- StatusBar: the slider keeps its own value semantics for the harness and the client.
+	-- The fill spans the bar's inner height and the thumb is logo white, so the filled
+	-- length reads at a glance instead of hiding behind an accent-coloured thumb.
+	local fill = slider:CreateTexture(nil, "ARTWORK")
+	fill:SetHeight(10)
+	fill:SetTexture(WHITE)
+	fill:SetVertexColor(rgb(C.accent))
+	fill:SetPoint("LEFT", slider, "LEFT", 2, 0)
+
+	local gloss = slider:CreateTexture(nil, "ARTWORK")
+	gloss:SetHeight(3)
+	gloss:SetTexture(WHITE)
+	gloss:SetVertexColor(1, 1, 1, 0.3)
+	gloss:SetPoint("TOPLEFT", fill, "TOPLEFT", 0, -1)
+
 	local thumb = slider:CreateTexture(nil, "OVERLAY")
-	thumb:SetSize(10, 18)
+	thumb:SetSize(10, 20)
 	thumb:SetTexture(WHITE)
-	thumb:SetVertexColor(rgb(C.accent))
+	thumb:SetVertexColor(rgb(C.bright))
 	slider:SetThumbTexture(thumb)
 
+	-- Fill states: accent at rest, the T amber on hover, the deeper C orange while
+	-- dragging. The white thumb stays in all three, so bar and handle never merge.
+	local fillHovered = false
+	local fillDragging = false
+	local function paintFill()
+		local color = C.accent
+		if fillDragging then color = C.accentDown
+		elseif fillHovered then color = C.accentHover end
+		fill:SetVertexColor(rgb(color))
+	end
+
+	-- The value is an editable field, not a label: type a number, press Enter, done.
+	local valueBox = CreateFrame("EditBox", nil, row)
+	valueBox:SetSize(62, 22)
+	valueBox:SetPoint("TOPRIGHT", row, "TOPRIGHT", -4, 9)
+	valueBox:SetAutoFocus(false)
+	W.SetFont(valueBox, "medium", 13)
+	valueBox:SetTextColor(rgb(C.muted))
+	valueBox:SetTextInsets(6, 6, 0, 0)
+	valueBox:SetJustifyH("RIGHT")
+	W.Panel(valueBox, C.field, C.edge)
+	-- Exposed like SelectRow's valueText: the harness drives typed entry through it.
+	slider.valueBox = valueBox
+
+	-- Shown when the value differs from its schema default.
+	local dot = row:CreateTexture(nil, "ARTWORK")
+	dot:SetSize(6, 6)
+	dot:SetTexture(WHITE)
+	dot:SetVertexColor(rgb(C.accent))
+	dot:SetPoint("RIGHT", valueBox, "LEFT", -6, 0)
+	dot:Hide()
+
+	local editing = false
+	local cancelEdit = false
+
+	local function snapValue(value)
+		return math.floor(value / step + 0.5) * step
+	end
+
+	local function updateFill(value)
+		local ratio = 0
+		if maxValue > minValue then ratio = (value - minValue) / (maxValue - minValue) end
+		if ratio < 0 then ratio = 0 elseif ratio > 1 then ratio = 1 end
+		local fillWidth = math.max(0, (sliderWidth - 4) * ratio)
+		fill:SetWidth(fillWidth)
+		gloss:SetWidth(fillWidth)
+	end
+
+	local function updateModified(value)
+		local modified = false
+		if defaultValue ~= nil then
+			modified = math.abs(snapValue(value) - defaultValue) > 0.000001
+		end
+		if modified then dot:Show() else dot:Hide() end
+	end
+
 	local function show(value)
-		valueText:SetText(formatter and formatter(value) or tostring(value))
+		updateFill(value)
+		updateModified(value)
+		-- Never overwrite what the player is typing; Refresh runs on every change elsewhere.
+		if not editing then
+			valueBox:SetText(formatter and formatter(value) or tostring(value))
+		end
+	end
+
+	-- One commit path for typing, the wheel and right-click reset: clamp, snap exactly
+	-- as OnValueChanged does, then write under the updating guard so the programmatic
+	-- SetValue back into the slider cannot re-enter set().
+	local function commitValue(value)
+		-- Gated rows (combat-log-only, client-only, dependent toggles) must stay
+		-- unwritable by typing too, not only by dragging: the box is disabled below
+		-- and every commit path funnels through here.
+		if slider.isDisabled then return end
+		if type(value) ~= "number" then return end
+		if value < minValue then value = minValue end
+		if value > maxValue then value = maxValue end
+		value = snapValue(value)
+		if slider.updating then return end
+		slider.updating = true
+		slider:SetValue(value)
+		set(value)
+		slider.updating = false
+		show(value)
 	end
 
 	slider:SetScript("OnValueChanged", function(self, value)
-		value = math.floor(value / step + 0.5) * step
+		value = snapValue(value)
 		show(value)
-		if slider.updating then return end
+		if slider.updating or slider.isDisabled then return end
 		slider.updating = true
 		set(value)
 		slider.updating = false
 	end)
 
+	slider:EnableMouseWheel(true)
+	slider:SetScript("OnMouseWheel", function(self, delta)
+		if self.isDisabled then return end
+		local multiplier = 1
+		if type(_G.IsShiftKeyDown) == "function" and _G.IsShiftKeyDown() then multiplier = 5 end
+		commitValue((tonumber(get()) or minValue) + (delta or 0) * step * multiplier)
+	end)
+
+	slider:SetScript("OnMouseDown", function(self, button)
+		if button == "LeftButton" then
+			if not self.isDisabled then
+				fillDragging = true
+				paintFill()
+			end
+			return
+		end
+		if button ~= "RightButton" then return end
+		if defaultValue == nil or self.isDisabled then return end
+		commitValue(defaultValue)
+		self:Refresh()
+	end)
+
+	slider:SetScript("OnMouseUp", function()
+		if fillDragging then
+			fillDragging = false
+			paintFill()
+		end
+	end)
+
+	slider:SetScript("OnEnter", function(self)
+		if self.isDisabled then return end
+		fillHovered = true
+		paintFill()
+	end)
+
+	slider:SetScript("OnLeave", function()
+		fillHovered = false
+		paintFill()
+	end)
+
+	local function commitBox()
+		local cleaned = tostring(valueBox:GetText() or ""):gsub("[^%d%.%-]", "")
+		local num = tonumber(cleaned)
+		if num == nil then
+			show(get() or minValue)
+			return
+		end
+		commitValue(num)
+		show(get() or minValue)
+	end
+
+	valueBox:SetScript("OnEditFocusGained", function(self)
+		editing = true
+		if self._ring then self._ring:SetVertexColor(rgb(C.accent)) end
+	end)
+	valueBox:SetScript("OnEditFocusLost", function(self)
+		editing = false
+		if self._ring then self._ring:SetVertexColor(rgb(C.edge)) end
+		if cancelEdit then
+			cancelEdit = false
+			show(get() or minValue)
+			return
+		end
+		commitBox()
+	end)
+	valueBox:SetScript("OnEnterPressed", function(self)
+		commitBox()
+		self:ClearFocus()
+	end)
+	valueBox:SetScript("OnEscapePressed", function(self)
+		cancelEdit = true
+		self:ClearFocus()
+		show(get() or minValue)
+	end)
+
 	function slider:Refresh()
+		-- A saved value outside the range (older profile, hand-edited variables) clamps
+		-- here, so the fill, the box and the slider all agree instead of showing 500/200.
+		local current = get()
+		if type(current) ~= "number" then current = defaultValue or minValue end
+		if current < minValue then current = minValue end
+		if current > maxValue then current = maxValue end
 		self.updating = true
-		self:SetValue(get())
+		self:SetValue(current)
 		self.updating = false
-		show(get())
+		show(current)
 		refreshEnabledState(self)
+		-- The typed value obeys the same gate as the dragger, dimmed the same way.
+		refreshEnabledState(valueBox)
 	end
 
 	slider.enabledPredicate = isEnabled
+	valueBox.enabledPredicate = isEnabled
 	slider:Refresh()
 	return row, slider
 end
@@ -707,7 +959,7 @@ function W.SelectRow(parent, y, label, options, get, set, width, isEnabled)
 	button:SetScript("OnEnter", function(self)
 		if not self.isDisabled then W.Recolor(self, C.fieldHover) end
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-		GameTooltip:SetText("Click to choose", 1, 1, 1, 1, true)
+		GameTooltip:SetText(tr("Click to choose"), 1, 1, 1, 1, true)
 		GameTooltip:Show()
 	end)
 	button:SetScript("OnLeave", function(self)
@@ -784,30 +1036,30 @@ end
 -- one popup in the addon; picking a swatch writes the hex value directly.
 
 local COLOUR_PRESETS = {
-	{ value = "ffffff", text = "White", swatch = "ffffff" },
-	{ value = "c0c0c0", text = "Silver", swatch = "c0c0c0" },
-	{ value = "808080", text = "Grey", swatch = "808080" },
-	{ value = "404040", text = "Dark grey", swatch = "404040" },
-	{ value = "000000", text = "Black", swatch = "000000" },
-	{ value = "e74c3c", text = "Crimson", swatch = "e74c3c" },
-	{ value = "ff0000", text = "Red", swatch = "ff0000" },
-	{ value = "ff8000", text = "Orange", swatch = "ff8000" },
-	{ value = "ff8d0a", text = "NameplateSCT orange", swatch = "ff8d0a" },
-	{ value = "f1c40f", text = "Gold", swatch = "f1c40f" },
-	{ value = "ffff00", text = "Yellow", swatch = "ffff00" },
-	{ value = "80ff00", text = "Lime", swatch = "80ff00" },
-	{ value = "2ecc71", text = "Emerald", swatch = "2ecc71" },
-	{ value = "00ff00", text = "Green", swatch = "00ff00" },
-	{ value = "1abc9c", text = "Teal", swatch = "1abc9c" },
-	{ value = "00ffff", text = "Cyan", swatch = "00ffff" },
-	{ value = "0080ff", text = "Sky", swatch = "0080ff" },
-	{ value = "0000ff", text = "Blue", swatch = "0000ff" },
-	{ value = "9b59b6", text = "Amethyst", swatch = "9b59b6" },
-	{ value = "8000ff", text = "Purple", swatch = "8000ff" },
-	{ value = "ff00ff", text = "Magenta", swatch = "ff00ff" },
-	{ value = "ff0080", text = "Pink", swatch = "ff0080" },
-	{ value = "c69c6d", text = "Tan", swatch = "c69c6d" },
-	{ value = "8b4513", text = "Brown", swatch = "8b4513" },
+	{ value = "ffffff", text = tr("White"), rawText = "White", swatch = "ffffff" },
+	{ value = "c0c0c0", text = tr("Silver"), rawText = "Silver", swatch = "c0c0c0" },
+	{ value = "808080", text = tr("Grey"), rawText = "Grey", swatch = "808080" },
+	{ value = "404040", text = tr("Dark grey"), rawText = "Dark grey", swatch = "404040" },
+	{ value = "000000", text = tr("Black"), rawText = "Black", swatch = "000000" },
+	{ value = "e74c3c", text = tr("Crimson"), rawText = "Crimson", swatch = "e74c3c" },
+	{ value = "ff0000", text = tr("Red"), rawText = "Red", swatch = "ff0000" },
+	{ value = "ff8000", text = tr("Orange"), rawText = "Orange", swatch = "ff8000" },
+	{ value = "ff8d0a", text = tr("NameplateSCT orange"), rawText = "NameplateSCT orange", swatch = "ff8d0a" },
+	{ value = "f1c40f", text = tr("Gold"), rawText = "Gold", swatch = "f1c40f" },
+	{ value = "ffff00", text = tr("Yellow"), rawText = "Yellow", swatch = "ffff00" },
+	{ value = "80ff00", text = tr("Lime"), rawText = "Lime", swatch = "80ff00" },
+	{ value = "2ecc71", text = tr("Emerald"), rawText = "Emerald", swatch = "2ecc71" },
+	{ value = "00ff00", text = tr("Green"), rawText = "Green", swatch = "00ff00" },
+	{ value = "1abc9c", text = tr("Teal"), rawText = "Teal", swatch = "1abc9c" },
+	{ value = "00ffff", text = tr("Cyan"), rawText = "Cyan", swatch = "00ffff" },
+	{ value = "0080ff", text = tr("Sky"), rawText = "Sky", swatch = "0080ff" },
+	{ value = "0000ff", text = tr("Blue"), rawText = "Blue", swatch = "0000ff" },
+	{ value = "9b59b6", text = tr("Amethyst"), rawText = "Amethyst", swatch = "9b59b6" },
+	{ value = "8000ff", text = tr("Purple"), rawText = "Purple", swatch = "8000ff" },
+	{ value = "ff00ff", text = tr("Magenta"), rawText = "Magenta", swatch = "ff00ff" },
+	{ value = "ff0080", text = tr("Pink"), rawText = "Pink", swatch = "ff0080" },
+	{ value = "c69c6d", text = tr("Tan"), rawText = "Tan", swatch = "c69c6d" },
+	{ value = "8b4513", text = tr("Brown"), rawText = "Brown", swatch = "8b4513" },
 }
 W.COLOUR_PRESETS = COLOUR_PRESETS
 
@@ -848,7 +1100,7 @@ function W.ColourRow(parent, y, label, get, set, width, onCommit, isEnabled)
 	swatch:SetScript("OnEnter", function(self)
 		W.Recolor(self, C.fieldHover)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-		GameTooltip:SetText("Pick a colour, or type a hex value below", 1, 1, 1, 1, true)
+		GameTooltip:SetText(tr("Pick a colour, or type a hex value below"), 1, 1, 1, 1, true)
 		GameTooltip:Show()
 	end)
 	swatch:SetScript("OnLeave", function(self)
@@ -903,9 +1155,13 @@ function W.ScrollPage(parent, width, height)
 	track:SetPoint("TOPRIGHT", viewport, "TOPRIGHT", 0, 0)
 	track:SetPoint("BOTTOMRIGHT", viewport, "BOTTOMRIGHT", 0, 0)
 
-	local thumb = viewport:CreateTexture(nil, "ARTWORK")
+	-- The thumb is a frame so it can be dragged; a texture alone takes no mouse input.
+	local thumb = CreateFrame("Frame", nil, viewport)
 	thumb:SetWidth(4)
-	thumb:SetColorTexture(rgb(C.accent))
+	thumb:EnableMouse(true)
+	local thumbFill = thumb:CreateTexture(nil, "ARTWORK")
+	thumbFill:SetAllPoints(thumb)
+	thumbFill:SetColorTexture(rgb(C.accent))
 	thumb:SetPoint("TOPRIGHT", viewport, "TOPRIGHT", 0, 0)
 	thumb:Hide()
 
@@ -936,6 +1192,51 @@ function W.ScrollPage(parent, width, height)
 		thumb:SetPoint("TOPRIGHT", viewport, "TOPRIGHT", 0, startY)
 	end
 
+
+	local dragging = false
+	local dragStartCursorY = 0
+	local dragStartOffset = 0
+
+	thumb:SetScript("OnMouseDown", function(self, button)
+		if button ~= "LeftButton" then return end
+		if type(_G.GetCursorPosition) ~= "function" then return end
+		local _, cursorY = _G.GetCursorPosition()
+		if type(cursorY) ~= "number" then return end
+		dragging = true
+		dragStartCursorY = cursorY
+		dragStartOffset = state.offset
+		self:SetScript("OnUpdate", function(thmb)
+			-- Releasing outside the thumb still ends the drag next tick.
+			if type(_G.IsMouseButtonDown) == "function" and not _G.IsMouseButtonDown("LeftButton") then
+				dragging = false
+				thmb:SetScript("OnUpdate", nil)
+				return
+			end
+			if not dragging then return end
+			if type(_G.GetCursorPosition) ~= "function" then return end
+			local _, currentY = _G.GetCursorPosition()
+			if type(currentY) ~= "number" then return end
+			local maximum = math.max(0, state.contentHeight - height)
+			if maximum <= 0 then return end
+			local thumbHeight = math.max(32, height * (height / state.contentHeight))
+			local travel = height - thumbHeight
+			if travel <= 0 then return end
+			local scale = 1
+			if thmb.GetEffectiveScale then
+				local ok, effective = pcall(thmb.GetEffectiveScale, thmb)
+				if ok and type(effective) == "number" and effective > 0 then scale = effective end
+			end
+			-- Cursor Y grows upward, so dragging down (a smaller Y) scrolls further down.
+			local cursorDelta = (dragStartCursorY - currentY) / scale
+			state.offset = dragStartOffset + cursorDelta * (maximum / travel)
+			apply()
+		end)
+	end)
+	thumb:SetScript("OnMouseUp", function(self)
+		dragging = false
+		self:SetScript("OnUpdate", nil)
+	end)
+
 	viewport:EnableMouseWheel(true)
 	viewport:SetScript("OnMouseWheel", function(_, delta)
 		-- Positive delta is a wheel-up notch, which scrolls toward the top of the page.
@@ -954,5 +1255,6 @@ function W.ScrollPage(parent, width, height)
 	end
 
 	viewport.content = content
+	viewport.thumb = thumb
 	return viewport
 end

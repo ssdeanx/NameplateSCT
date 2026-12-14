@@ -70,7 +70,9 @@ local function NewRegion(kind)
 	region.SetAlpha = function(self, value) self._alpha = value end
 	region.GetAlpha = function(self) return self._alpha or 1 end
 	region.SetDrawLayer = function() end
-	region.SetParent = function(self, parent) self._parent = parent; return self end
+	region.SetParent = function(self, parent)
+		self._parent = parent; return self
+	end
 	region.GetParent = function(self) return self._parent end
 	region.Show = function(self) self._shown = true end
 	region.Enable = function(self) self._enabled = true end
@@ -190,7 +192,10 @@ C_CombatLog = { IsCombatLogRestricted = function() return true end }
 local helpfulSpells = { [2061] = true, [774] = true, [109304] = true, [740] = true, [1243] = true }
 local harmfulSpells = { [133] = true, [19434] = true, [8050] = true, [1978] = true, [2643] = true, [1680] = true, [421] = true }
 C_Spell = {
-	GetSpellTexture = function(spell) _G.__spellTextureArg = spell return nil end,
+	GetSpellTexture = function(spell)
+		_G.__spellTextureArg = spell
+		return nil
+	end,
 	IsSpellHelpful = function(id) return helpfulSpells[id] == true end,
 	IsSpellHarmful = function(id) return harmfulSpells[id] == true end,
 	IsCurrentSpell = function(id) return _G.__currentSpells and _G.__currentSpells[id] == true or false end,
@@ -219,10 +224,13 @@ local plateFrames = {}
 C_NamePlate = {
 	-- The client raises on target-of-target tokens; reproducing it here means a call
 	-- site that forgets the guard fails the harness, not a player's chat frame.
-	GetNamePlateForUnit = function(unit)
+	GetNamePlateForUnit = function(unit, includeForbidden)
 		_G.__plateLookups = (_G.__plateLookups or 0) + 1
-		if type(unit) == "string" and unit ~= "target" and string.sub(unit, -6) == "target" then
-			error("bad argument #1 to '?' (Target-of-target unit tokens are not allowed for this call. - Usage: local nameplate = C_NamePlate.GetNamePlateForUnit(unitToken [, includeForbidden]))", 2)
+		if type(unit) == "string" and unit ~= "target" and string.sub(unit, -6) == "target"
+			and not includeForbidden then
+			error(
+			"bad argument #1 to '?' (Target-of-target unit tokens are not allowed for this call. - Usage: local nameplate = C_NamePlate.GetNamePlateForUnit(unitToken [, includeForbidden]))",
+				2)
 		end
 		return plateFrames[unit]
 	end,
@@ -233,10 +241,17 @@ C_NamePlate = {
 	end,
 }
 
-Enum = { Damageclass = {
-	MaskPhysical = 0x1, MaskHoly = 0x2, MaskFire = 0x4, MaskNature = 0x8,
-	MaskFrost = 0x10, MaskShadow = 0x20, MaskArcane = 0x40,
-} }
+Enum = {
+	Damageclass = {
+		MaskPhysical = 0x1,
+		MaskHoly = 0x2,
+		MaskFire = 0x4,
+		MaskNature = 0x8,
+		MaskFrost = 0x10,
+		MaskShadow = 0x20,
+		MaskArcane = 0x40,
+	}
+}
 
 SCHOOL_MASK_PHYSICAL = 0x1
 SCHOOL_MASK_HOLY = 0x2
@@ -253,11 +268,15 @@ strsplit = function(separator, text)
 end
 
 GameTooltip = {
-	SetOwner = function() end, SetText = function() end,
-	Show = function() end, Hide = function() end, AddLine = function() end,
+	SetOwner = function() end,
+	SetText = function() end,
+	Show = function() end,
+	Hide = function() end,
+	AddLine = function() end,
 }
 
 function UnitGUID() return "Player-1-0000" end
+
 -- Tests can name one unit that is the player's target; everything else stays off-target.
 function UnitIsUnit(a, b)
 	if _G.__unitIsTarget and a == _G.__unitIsTarget and b == "target" then return true end
@@ -265,21 +284,26 @@ function UnitIsUnit(a, b)
 	if _G.__unitIsPetTarget and a == _G.__unitIsPetTarget and b == "pettarget" then return true end
 	return false
 end
+
 function UnitIsDead(unit) return false end
+
 -- Group membership is a plain boolean on every client; tests name the units that are members.
 -- Group membership: UnitInParty returns a plain bool (Nilable = false); UnitInRaid returns a
 -- raid INDEX (a number, Nilable = true) and can be secret. The stubs mirror those shapes so the
 -- addon cannot pass by comparing a number with true.
 function UnitInParty(unit) return _G.__groupUnits and _G.__groupUnits[unit] ~= nil or false end
+
 function UnitInRaid(unit)
 	if _G.__raidUnits then return _G.__raidUnits[unit] end
 	return nil
 end
+
 function UnitExists(unit)
 	if _G.__existingUnits then return _G.__existingUnits[unit] == true end
 	if unit == "pet" then return _G.__hasPet == true end
 	return true
 end
+
 function UnitCanAttack(a, b)
 	local targetUnit = resolveUnit(b)
 	if targetUnit == "player" or targetUnit == "pet" then return false end
@@ -288,6 +312,7 @@ function UnitCanAttack(a, b)
 	if _G.__unattackableUnits and a == "player" and _G.__unattackableUnits[targetUnit] then return false end
 	return true
 end
+
 function UnitIsFriend(a, b)
 	local targetUnit = resolveUnit(b)
 	if targetUnit == "player" or targetUnit == "pet" then return true end
@@ -295,17 +320,20 @@ function UnitIsFriend(a, b)
 	if _G.__friendlyUnits and a == "player" then return _G.__friendlyUnits[targetUnit] == true end
 	return false
 end
+
 function UnitThreatSituation(a, b)
 	if _G.__secretThreat then return SECRET end
 	local targetUnit = resolveUnit(b)
 	if a == "player" and _G.__unitThreat then return _G.__unitThreat[targetUnit] end
 	return nil
 end
+
 function UnitName(unit)
 	local targetUnit = resolveUnit(unit)
 	if _G.__unitNames then return _G.__unitNames[targetUnit] end
 	return nil
 end
+
 function UnitAttackSpeed(unit)
 	if unit == "player" then
 		return _G.__playerAttackSpeed or 2.0, _G.__playerOffhandSpeed
@@ -315,10 +343,12 @@ function UnitAttackSpeed(unit)
 	end
 	return nil, nil
 end
+
 -- CVars are a table now: the Blizzard combat-text family is steered, restored and checked by
 -- name, so a single stubbed answer cannot prove any of it.
 local cvarValues = { nameplateShowEnemies = "1" }
 function GetCVar(name) return cvarValues[name] end
+
 -- The client's binding takes a cstring and silently ignores anything else, and refuses
 -- read-only/secure CVars the same way. Both behaviours are modelled so a numeric write (the
 -- 1.63 bug) or an unverified write fails here instead of in game.
@@ -339,15 +369,22 @@ end
 -- so the stub models exactly that: a frame that only draws when it is registered.
 local combatTextFrame = { events = {} }
 function combatTextFrame:RegisterEvent(name) self.events[name] = true end
+
 function combatTextFrame:UnregisterEvent(name) self.events[name] = nil end
+
 function combatTextFrame:UnregisterAllEvents() self.events = {} end
+
 function combatTextFrame:IsEventRegistered(name) return self.events[name] and true or false end
+
 function combatTextFrame:IsVisible() return true end
+
 function combatTextFrame:UpdateDisplayedMessages() self.refreshes = (self.refreshes or 0) + 1 end
+
 function combatTextFrame:OnEvent(event)
 	if not self.events[event] then return end
 	_G.__blizzardNumbers = (_G.__blizzardNumbers or 0) + 1
 end
+
 _G.CombatText = combatTextFrame
 CombatTextUtil = {
 	UpdateEventRegistration = function(frame, enable)
@@ -359,6 +396,7 @@ CombatTextUtil = {
 	end,
 }
 function CombatText_UpdateDisplayedMessages() combatTextFrame:UpdateDisplayedMessages() end
+
 -- One tick of the client's own combat text. Counts a number only while the frame is registered.
 function _G.__drawBlizzardText() combatTextFrame:OnEvent("COMBAT_TEXT_UPDATE") end
 
@@ -398,84 +436,86 @@ LibStub = setmetatable({
 			return self.libs[name], self.minors[name]
 		end
 		if name == "AceAddon-3.0" then
-		return {
-			NewAddon = function(_, addonName)
-				local addon = { _name = addonName }
-				addon._events = {}
-				addon.RegisterEvent = function(self, event)
-					self._events[event] = true
-					registeredEvents[#registeredEvents + 1] = event
+			return {
+				NewAddon = function(_, addonName)
+					local addon = { _name = addonName }
+					addon._events = {}
+					addon.RegisterEvent = function(self, event)
+						self._events[event] = true
+						registeredEvents[#registeredEvents + 1] = event
+					end
+					addon.RegisterUnitEvent = function(self, event)
+						self._events[event] = true
+						registeredEvents[#registeredEvents + 1] = event
+					end
+					addon.UnregisterAllEvents = function(self) self._events = {} end
+					addon.RegisterChatCommand = function(_, command, method)
+						chatCommands[command] = method
+					end
+					addon.Print = function() end
+					addon.Enable = function(self) if self.OnEnable then self:OnEnable() end end
+					addon.Disable = function(self) if self.OnDisable then self:OnDisable() end end
+					-- No global is published here: AceAddon does not publish one, and faking it
+					-- would hide a missing _G.NameplateSCT from every check below.
+					return addon
+				end,
+			}
+		elseif name == "LibEasing-1.0" then
+			-- every curve the addon actually calls; each yields its start value, which is
+			-- enough to drive the animation loop without modelling the easing maths
+			return {
+				InQuad = function(_, start) return start end,
+				InExpo = function(_, start) return start end,
+				InQuint = function(_, start) return start end,
+				OutQuint = function(_, start) return start end,
+				OutQuad = function(_, start) return start end,
+				InOutQuad = function(_, start) return start end,
+			}
+		elseif name == "LibSharedMedia-3.0" then
+			return {
+				Fetch = function(_, _, value)
+					if value == "Friz Quadrata TT" or value == "Arial Narrow" then return value end
+					return nil
+				end,
+				-- Two fonts, like a real install: a one-entry list cannot prove a selection.
+				List = function() return { "Friz Quadrata TT", "Arial Narrow" } end,
+				IsValid = function(_, _, value) return value == "Friz Quadrata TT" or value == "Arial Narrow" end,
+			}
+		elseif name == "AceLocale-3.0" then
+			-- AceLocale returns the translation table itself: L["Missed"] == "Missed".
+			return {
+				GetLocale = function()
+					return setmetatable({}, { __index = function(_, key) return key end })
 				end
-				addon.RegisterUnitEvent = function(self, event)
-					self._events[event] = true
-					registeredEvents[#registeredEvents + 1] = event
-				end
-				addon.UnregisterAllEvents = function(self) self._events = {} end
-				addon.RegisterChatCommand = function(_, command, method)
-					chatCommands[command] = method
-				end
-				addon.Print = function() end
-				addon.Enable = function(self) if self.OnEnable then self:OnEnable() end end
-				addon.Disable = function(self) if self.OnDisable then self:OnDisable() end end
-				-- No global is published here: AceAddon does not publish one, and faking it
-				-- would hide a missing _G.NameplateSCT from every check below.
-				return addon
-			end,
-		}
-	elseif name == "LibEasing-1.0" then
-		-- every curve the addon actually calls; each yields its start value, which is
-		-- enough to drive the animation loop without modelling the easing maths
-		return {
-			InQuad = function(_, start) return start end,
-			InExpo = function(_, start) return start end,
-			InQuint = function(_, start) return start end,
-			OutQuint = function(_, start) return start end,
-			OutQuad = function(_, start) return start end,
-			InOutQuad = function(_, start) return start end,
-		}
-	elseif name == "LibSharedMedia-3.0" then
-		return {
-			Fetch = function(_, _, value)
-				if value == "Friz Quadrata TT" or value == "Arial Narrow" then return value end
-				return nil
-			end,
-			-- Two fonts, like a real install: a one-entry list cannot prove a selection.
-			List = function() return { "Friz Quadrata TT", "Arial Narrow" } end,
-			IsValid = function(_, _, value) return value == "Friz Quadrata TT" or value == "Arial Narrow" end,
-		}
-	elseif name == "AceLocale-3.0" then
-		-- AceLocale returns the translation table itself: L["Missed"] == "Missed".
-		return { GetLocale = function()
-			return setmetatable({}, { __index = function(_, key) return key end })
-		end }
-	elseif name == "AceDB-3.0" then
-		return {
-			New = function(_, _, defaults)
-				_G.__defaults = defaults
-				return {
-					profile = deepcopy(defaults.profile),
-					ResetProfile = function() end,
-				}
-			end,
-		}
-	elseif name == "AceDBOptions-3.0" then
-		return {
-			GetOptionsTable = function(_, db)
-				ok(db ~= nil, "AceDBOptions is handed a database")
-				return { type = "group", name = "Profiles", args = {} }
-			end,
-		}
-	elseif name == "AceConfigRegistry-3.0" then
-		return { RegisterOptionsTable = function(_, appName, table) registeredOptions[appName] = table end }
-	elseif name == "AceConfigDialog-3.0" then
-		return { AddToBlizOptions = function() return "NameplateSCT" end }
-	elseif name == "Masque" then
+			}
+		elseif name == "AceDB-3.0" then
+			return {
+				New = function(_, _, defaults)
+					_G.__defaults = defaults
+					return {
+						profile = deepcopy(defaults.profile),
+						ResetProfile = function() end,
+					}
+				end,
+			}
+		elseif name == "AceDBOptions-3.0" then
+			return {
+				GetOptionsTable = function(_, db)
+					ok(db ~= nil, "AceDBOptions is handed a database")
+					return { type = "group", name = "Profiles", args = {} }
+				end,
+			}
+		elseif name == "AceConfigRegistry-3.0" then
+			return { RegisterOptionsTable = function(_, appName, table) registeredOptions[appName] = table end }
+		elseif name == "AceConfigDialog-3.0" then
+			return { AddToBlizOptions = function() return "NameplateSCT" end }
+		elseif name == "Masque" then
+			if silent then return nil end
+			return {}
+		end
 		if silent then return nil end
-		return {}
+		error("unexpected library: " .. tostring(name))
 	end
-	if silent then return nil end
-	error("unexpected library: " .. tostring(name))
-end
 })
 
 --------------------------------------------------------------------------------
@@ -586,7 +626,10 @@ ok(NS.diagnostics.drawn == 1, "one number drawn", NS.diagnostics.drawn)
 
 local rendered
 for _, fs in ipairs(createdFontStrings) do
-	if fs._text ~= nil and fs._text ~= "" then rendered = fs._text break end
+	if fs._text ~= nil and fs._text ~= "" then
+		rendered = fs._text
+		break
+	end
 end
 
 ok(rendered ~= nil, "a FontString received text")
@@ -596,7 +639,10 @@ ok(rendered and rendered:find("|Cff") == nil,
 	"the text stays plain: colour is a FontString property, not an inline code", tostring(rendered))
 local coloured
 for _, fs in ipairs(createdFontStrings) do
-	if fs._text ~= nil and fs._text ~= "" then coloured = fs._textColor break end
+	if fs._text ~= nil and fs._text ~= "" then
+		coloured = fs._textColor
+		break
+	end
 end
 ok(type(coloured) == "table" and type(coloured[1]) == "number" and type(coloured[2]) == "number"
 	and type(coloured[3]) == "number", "the number carries its colour on the FontString",
@@ -696,7 +742,10 @@ eq(NS.diagnostics.drawn, 1, "healing is drawn after your heal cast (even with se
 
 local healText, healColor
 for _, fs in ipairs(createdFontStrings) do
-	if fs._text ~= nil and fs._text ~= "" then healText, healColor = fs._text, fs._textColor break end
+	if fs._text ~= nil and fs._text ~= "" then
+		healText, healColor = fs._text, fs._textColor
+		break
+	end
 end
 ok(healText == "+55", "a heal is prefixed with +", tostring(healText))
 ok(type(healColor) == "table" and healColor[2] > healColor[1] and healColor[2] > healColor[3],
@@ -719,7 +768,10 @@ FireCastEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-heal-2", 2061)
 FireEvent("UNIT_COMBAT", "nameplate1", "HEAL", "CRITICAL", 90, 0)
 local critHealColor
 for _, fs in ipairs(createdFontStrings) do
-	if fs._text ~= nil and fs._text ~= "" then critHealColor = fs._textColor break end
+	if fs._text ~= nil and fs._text ~= "" then
+		critHealColor = fs._textColor
+		break
+	end
 end
 ok(type(critHealColor) == "table" and critHealColor[3] > critHealColor[2],
 	"a heal crit uses the heal crit colour", critHealColor and tostring(critHealColor[3]))
@@ -811,10 +863,12 @@ eq(NS.diagnostics.drawn, 0, "an unknown action is ignored")
 -- Every kind of hit has its own switch
 --------------------------------------------------------------------------------
 
+-- WOUND is the client's one damage string, so the switch it answers to is decided by
+-- attribution, not by the string: this loop's hits are cast-admitted, hence spell damage.
 local categories = {
-	{ action = "WOUND", key = "showMeleeDamage" },
-	{ action = "SPELL", key = "showSpellDamage" },
-	{ action = "RANGE", key = "showRangedDamage" },
+	{ action = "WOUND",    key = "showSpellDamage" },
+	{ action = "SPELL",    key = "showSpellDamage" },
+	{ action = "RANGE",    key = "showRangedDamage" },
 	{ action = "PERIODIC", key = "showPeriodicDamage" },
 }
 
@@ -1018,7 +1072,9 @@ if settingsOk then
 	-- Every page, including the two that used to be skipped here: a page that never builds
 	-- in the harness is a page nobody tests.
 	for _, page in ipairs({ "dashboard", "general", "numbers", "appearance", "animations", "position", "filters", "about" }) do
-		local pageOk, pageErr = pcall(function() NS:OpenDashboard(); _G.NameplateSCTSettingsFrame:SelectPage(page) end)
+		local pageOk, pageErr = pcall(function()
+			NS:OpenDashboard(); _G.NameplateSCTSettingsFrame:SelectPage(page)
+		end)
 		if not pageOk then navOk, navErr = false, page .. ": " .. tostring(pageErr) end
 	end
 	ok(navOk, "every settings page builds", navErr)
@@ -1733,8 +1789,15 @@ eq(offTargetNumber.NSCTFontSize, 11, "a hit on another mob's plate uses the off-
 _G.__now = 1401.4
 local offtick = NS.frame and NS.frame._scripts and NS.frame._scripts["OnUpdate"]
 if offtick then pcall(offtick, NS.frame) end
-ok(offTargetNumber._alpha and math.abs(offTargetNumber._alpha - 0.3) < 0.05,
-	"the off-target opacity is applied while it animates", offTargetNumber._alpha)
+-- LibAnimate styles apply off-target alpha on the parent frame (FontString alpha is
+-- the keyframe curve), legacy styles on the FontString itself: assert the effective
+-- product either way. (No new locals: this chunk is at the 200-local ceiling.)
+offtick = NS.libAnimate and NS.libAnimate.driverFrame
+if offtick and offtick._scripts and offtick._scripts["OnUpdate"] then
+	pcall(offtick._scripts["OnUpdate"], offtick)
+end
+ok(math.abs((offTargetNumber._alpha or 1) * ((offTargetNumber:GetParent() and offTargetNumber:GetParent()._alpha) or 1) - 0.3) < 0.05,
+	"the off-target opacity is applied while it animates")
 
 -- With off-target text off, the same hit is not drawn at all.
 NS.db.profile.displayOffTargetText = false
@@ -2054,15 +2117,18 @@ for path in pairs(defaultsSet) do
 	if readThroughDynamicIndex[path:match("^([%w_]+)%.")] then
 		unread = unread
 	else
-	local escaped = path:gsub("%p", "%%%0")
-	local found = false
-	for alias in pairs(aliases) do
-		if flat:find(alias .. "%." .. escaped) then found = true break end
-	end
-	if not found and path:find("%.") then
-		-- nested tables may be held in a local of their own
-		found = flat:find("%." .. escaped) ~= nil
-	end
+		local escaped = path:gsub("%p", "%%%0")
+		local found = false
+		for alias in pairs(aliases) do
+			if flat:find(alias .. "%." .. escaped) then
+				found = true
+				break
+			end
+		end
+		if not found and path:find("%.") then
+			-- nested tables may be held in a local of their own
+			found = flat:find("%." .. escaped) ~= nil
+		end
 		if not found then unread[#unread + 1] = path end
 	end
 end
@@ -2126,7 +2192,10 @@ pcall(modeButton._scripts.OnClick, modeButton)
 local originalMode = NS.db.profile.displayMode
 local pick
 for _, row in ipairs(NS.selectMenuRows or {}) do
-	if row.option and row.option.value ~= originalMode then pick = row break end
+	if row.option and row.option.value ~= originalMode then
+		pick = row
+		break
+	end
 end
 ok(pick ~= nil, "the menu lists the alternatives")
 
@@ -2871,6 +2940,7 @@ NS:ClearAttribution()
 --------------------------------------------------------------------------------
 
 local ANIMATION_STYLES_UNDER_TEST = {
+	"verticalUp", "verticalDown", "fountain", "rainfall", "fireworks",
 	"arc", "sway", "wave", "classic", "classicnumbers",
 }
 
@@ -2905,6 +2975,14 @@ if finalTick and plateFrames["nameplate1"] then
 	NS:DisplayText(nil, "100", 20, "sway", nil, false, "Riptide", "nameplate1", 1, 1, 1)
 	_G.__now = _G.__now + 0.2
 	local swayed, swayError = pcall(finalTick, NS.frame)
+	-- Sway is LibAnimate-driven now: tick its driver too, like tickAll below.
+	if swayed and NS.libAnimate and NS.libAnimate.driverFrame then
+		local driverUpdate = NS.libAnimate.driverFrame._scripts and NS.libAnimate.driverFrame._scripts["OnUpdate"]
+		if driverUpdate then
+			local libOk, libErr = pcall(driverUpdate, NS.libAnimate.driverFrame)
+			if not libOk then swayed, swayError = false, libErr end
+		end
+	end
 	ok(swayed, "the sway style ticks", swayError)
 	local swayedFontString = _G.__lastNumberFontString
 	ok(swayedFontString and swayedFontString._point
@@ -2913,7 +2991,7 @@ if finalTick and plateFrames["nameplate1"] then
 		swayedFontString and swayedFontString._point and tostring(swayedFontString._point[2]))
 
 	-- ClassicNumbers & Classic: LibAnimate integration + unified non-overlapping group layout.
-	;(function()
+	; (function()
 		local libAnimate = NS.libAnimate
 		local function tickAll()
 			local okTick, errTick = pcall(finalTick, NS.frame)
@@ -2933,6 +3011,8 @@ if finalTick and plateFrames["nameplate1"] then
 		ok(tickOk, "flush previous animations before classicnumbers check")
 
 		ok(libAnimate ~= nil, "LibAnimate is attached on NameplateSCT")
+		local _, laMinor = LibStub("LibAnimate")
+		ok(laMinor ~= nil and laMinor >= 2, "LibAnimate minor version is >= 2 to upgrade any standalone v1")
 		ok(libAnimate and libAnimate:GetAnimationInfo("nsctClassicNumbersNormal") ~= nil,
 			"nsctClassicNumbersNormal is registered in LibAnimate")
 		ok(libAnimate and libAnimate:GetAnimationInfo("nsctClassicNumbersCrit") ~= nil,
@@ -2945,22 +3025,23 @@ if finalTick and plateFrames["nameplate1"] then
 		NS.db.profile.xOffsetPersonal = 0
 		NS.db.profile.yOffsetPersonal = 0
 
-		-- 1. First normal hit starts centered at (0, 0).
+		-- 1. First normal hit starts centered at (0, 0) and is driven directly by LibAnimate on fontString.
 		NS:DisplayText(nil, "111", 20, "classicnumbers", nil, false, "Riptide", "nameplate1", 1, 1, 1)
 		local cnHit1 = _G.__lastNumberFontString
-		ok(cnHit1 and cnHit1.usesLibAnimate, "classicnumbers uses LibAnimate")
+		ok(cnHit1 and cnHit1.usesLibAnimate and libAnimate and libAnimate:IsAnimating(cnHit1),
+			"classicnumbers drives fontString directly with LibAnimate")
 		ok(cnHit1 and cnHit1.classicLaneX == 0 and cnHit1.classicLaneY == 0,
 			"classicnumbers first hit starts at center (0, 0)")
 
-		-- 2. Adding a second hit (e.g., special/ability hit) reflows both into one row with SlideAnchor.
+		-- 2. Adding a second hit (e.g., special/ability hit) reflows both into one row with SlideAnchor on fontString.
 		NS:DisplayText(nil, "222", 20, "classicnumbers", nil, false, "Lightning Bolt", "nameplate1", 1, 1, 1)
 		local cnHit2 = _G.__lastNumberFontString
-		local hit1State = libAnimate and cnHit1 and libAnimate.activeAnimations[cnHit1:GetParent()]
+		local hit1State = libAnimate and cnHit1 and libAnimate.activeAnimations[cnHit1]
 		ok(hit1State and hit1State.slideStartTime ~= nil,
-			"classicnumbers triggers LibAnimate:SlideAnchor on existing hit when a second hit arrives")
+			"classicnumbers triggers LibAnimate:SlideAnchor directly on fontString when a second hit arrives")
 		ok(cnHit1 and cnHit2 and cnHit1.classicLaneX < 0 and cnHit2.classicLaneX > 0
-			and (cnHit2.classicLaneX - cnHit1.classicLaneX) >= 68,
-			"classicnumbers two hits share row 0 with >= 68px horizontal spacing")
+			and math.abs((cnHit2.classicLaneX - cnHit1.classicLaneX) - 54.4) < 0.001,
+			"classicnumbers two hits share row 0 with 54.4px horizontal spacing (68px step at the 0.8 default scale)")
 
 		-- 3. Adding a crit on the same anchor stays in the SAME unified group (no crit/normal overlap).
 		NS:DisplayText(nil, "999", 20, "classicnumbers", nil, true, "Lava Burst", "nameplate1", 1, 1, 1)
@@ -2977,12 +3058,15 @@ if finalTick and plateFrames["nameplate1"] then
 		ok(cnHit1 and cnHit1.classicLaneY > 0 and cnHit4 and cnHit4.classicLaneY == 0,
 			"classicnumbers 4th hit pushes oldest onto row 1 while newest stays on row 0")
 
-		-- 5. Tick animations and verify SlideAnchor interpolates and alpha fades in.
+		-- 5. Tick animations and verify LibAnimate positions fontString._point directly with positive alpha.
 		_G.__now = _G.__now + 0.05
 		local cnTicked, cnErr = tickAll()
 		ok(cnTicked, "classicnumbers ticks with LibAnimate without error", cnErr)
-		local p1 = cnHit1 and cnHit1:GetParent()
-		ok(p1 and (p1:GetAlpha() or 1) < 1, "classicnumbers fades in at start via LibAnimate")
+		ok(cnHit1 and cnHit1._point and (cnHit1._alpha or 0) > 0,
+			"classicnumbers renders directly on fontString with positive alpha on frame 1")
+		ok(cnHit2 and cnHit2._point and (cnHit2._point[2] or 0) < 0
+			and cnHit1 and cnHit1._point and (cnHit1._point[3] or 0) > 0,
+			"classicnumbers slides existing hits smoothly across ticks via LibAnimate")
 
 		-- 6. Expiring an earlier hit and spawning a new hit does not collide with active hits.
 		_G.__now = _G.__now + 0.6
@@ -2991,37 +3075,66 @@ if finalTick and plateFrames["nameplate1"] then
 		ok(cnHit5 and cnHit4 and cnHit5.classicLaneX ~= cnHit4.classicLaneX,
 			"classicnumbers new hit after partial lifetime never collides with active hit")
 
-		-- 7. Flush and verify recycling stops LibAnimate on the parent frame.
+		-- 7. Flush and verify recycling stops LibAnimate on fontString.
 		_G.__now = _G.__now + 2
 		tickAll()
-		ok(p1 and libAnimate and not libAnimate:IsAnimating(p1),
-			"recycling stops LibAnimate on the parent frame")
+		ok(cnHit1 and libAnimate and not libAnimate:IsAnimating(cnHit1),
+			"recycling stops LibAnimate on fontString")
 
-		-- 8. Classic preset: rapid hits on the same anchor push older hits upward via SlideAnchor.
+		-- 8. Classic preset: rapid hits on the same anchor push older hits upward via LibAnimate:SlideAnchor.
 		NS:DisplayText(nil, "101", 20, "classic", nil, false, "Riptide", "nameplate1", 1, 1, 1)
 		local cl1 = _G.__lastNumberFontString
 		NS:DisplayText(nil, "202", 20, "classic", nil, false, "Lightning Bolt", "nameplate1", 1, 1, 1)
 		local cl2 = _G.__lastNumberFontString
 		ok(cl1 and cl2 and cl1.usesLibAnimate and cl2.usesLibAnimate,
-			"classic preset uses LibAnimate")
+			"classic preset uses LibAnimate directly on fontString")
 		ok(cl1 and cl1.classicLaneY > 0 and cl2 and cl2.classicLaneY == 0,
 			"classic preset pushes older hit upward so rapid hits never overlap")
-		local cl1State = libAnimate and cl1 and libAnimate.activeAnimations[cl1:GetParent()]
+		local cl1State = libAnimate and cl1 and libAnimate.activeAnimations[cl1]
 		ok(cl1State and cl1State.slideStartTime ~= nil,
-			"classic preset uses LibAnimate:SlideAnchor to smoothly push older hit")
+			"classic preset uses LibAnimate:SlideAnchor directly on fontString to push older hit")
 		_G.__now = _G.__now + 0.1
 		local clTicked, clErr = tickAll()
 		ok(clTicked, "classic preset ticks with LibAnimate without error", clErr)
+		ok(cl1 and cl1._point and (cl1._point[3] or 0) > 0 and (cl1._alpha or 0) > 0,
+			"classic preset renders directly on fontString with positive Y and alpha")
 
-		-- 9. verticalUp, verticalDown, and rainfall use LibAnimate and tick cleanly.
+		-- 9. verticalUp, verticalDown, and rainfall use LibAnimate directly on fontString.
 		for _, laStyle in ipairs({ "verticalUp", "verticalDown", "rainfall" }) do
 			NS:DisplayText(nil, "303", 20, laStyle, nil, false, "Riptide", "nameplate1", 1, 1, 1)
 			local laFs = _G.__lastNumberFontString
-			ok(laFs and laFs.usesLibAnimate, laStyle .. " uses LibAnimate")
+			ok(laFs and laFs.usesLibAnimate and libAnimate and libAnimate:IsAnimating(laFs),
+				laStyle .. " drives fontString directly with LibAnimate")
+			_G.__now = _G.__now + 0.05
+			local laTicked, laErr = tickAll()
+			ok(laTicked, laStyle .. " ticks with LibAnimate without error", laErr)
+			ok(laFs and laFs._point and (laFs._alpha or 0) > 0,
+				laStyle .. " renders directly onto fontString._point with positive alpha")
 		end
-		_G.__now = _G.__now + 0.1
-		local laTicked, laErr = tickAll()
-		ok(laTicked, "verticalUp, verticalDown, and rainfall tick with LibAnimate without error", laErr)
+
+		-- 9b. Regression: LibAnimate never calls GetPoint() on fontString anchored to restricted nameplates.
+		do
+			_G.__now = _G.__now + 2
+			tickAll()
+			NS:DisplayText(nil, "777", 20, "classic", nil, false, "Riptide", "nameplate1", 1, 1, 1)
+			local restrictedFs = _G.__lastNumberFontString
+			if restrictedFs then
+				local origGetPoint = restrictedFs.GetPoint
+				restrictedFs.GetPoint = function()
+					error("Action[FrameMeasurement] failed because[Can't measure restricted regions]")
+				end
+				_G.__now = _G.__now + 2
+				tickAll()
+				local okRestricted, errRestricted = pcall(function()
+					NS:DisplayText(nil, "888", 20, "classic", nil, false, "Riptide", "nameplate1", 1, 1, 1)
+					_G.__now = _G.__now + 0.05
+					tickAll()
+				end)
+				ok(okRestricted, "LibAnimate skips GetPoint() when fontString is anchored to a restricted nameplate",
+					errRestricted)
+				restrictedFs.GetPoint = origGetPoint
+			end
+		end
 
 		-- 10. UI polish animations are registered and trigger on dashboard, pages, status, and menus.
 		for _, uiAnim in ipairs({ "nsctUiWindowIn", "nsctUiPageIn", "nsctUiCardIn", "nsctUiStatusSlide", "nsctUiMenuIn" }) do
@@ -3169,8 +3282,9 @@ FireEvent("UNIT_COMBAT", "nameplate1", "SPELL", "", 120, SCHOOL_MASK_NATURE)
 eq(NS.diagnostics.drawn, 8, "a proc is not admitted without the client's own swing stamp")
 eq(NS.diagnostics.procs, procsBefore, "no proc was counted")
 
--- The white-swing window is 0.20 s too: in a raid, a stray swing a quarter of a second after your
--- own must not claim a number.
+-- The white-swing window covers server-confirmation lag (PLAYER_SWING at swing start, WOUND one
+-- round trip later): a hit 0.25 s after the stamp is still that swing's. Stranger protection
+-- rests on one-number-per-stamp consumption and the plate pin, not on a tight forward window.
 NS:ClearAttribution()
 FireEvent("PLAYER_ENTER_COMBAT")
 _G.__now = 3050.0
@@ -3183,24 +3297,23 @@ _G.__now = 3050.50
 FireEvent("PLAYER_SWING", 2.0, 0)
 _G.__now = 3050.75
 FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 150, SCHOOL_MASK_PHYSICAL)
-eq(NS.diagnostics.drawn, _G.__drawnBeforeSwingWindow + 1, "a hit 0.25 s after your swing stamp is not yours")
+eq(NS.diagnostics.drawn, _G.__drawnBeforeSwingWindow + 2, "a hit 0.25 s after your swing stamp draws (confirmation lag inside PLAYER)")
 
--- A stamp authorises only the kind of attack that produced it: 2 is Ranged, 0/1 are MainHand and
--- OffHand. An Auto Shot stamp must not consume a melee hit, and a melee stamp must not consume a
--- ranged shot; the mismatched stamp stays pending for its real owner.
+-- WOUND is the client's one damage string for every kind of white hit (CombatFeedback's
+-- vocabulary), so the action cannot split melee from ranged: the pending stamp does. A WOUND
+-- draws on whichever stamp is pending — Ranged (2) for auto shot and wand, MainHand (0) /
+-- OffHand (1) for melee — one number per stamp. The legacy RANGE string, which the client
+-- never sends, keeps its kind discipline for any stamp it is paired with.
 NS:ClearAttribution()
 FireEvent("PLAYER_ENTER_COMBAT")
 _G.__now = 3060.0
 FireEvent("PLAYER_SWING", 2.0, 2) -- Ranged
 _G.__now = 3060.03
 _G.__drawnBeforeKind = NS.diagnostics.drawn
-FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 150, SCHOOL_MASK_PHYSICAL)
-eq(NS.diagnostics.drawn, _G.__drawnBeforeKind, "a Ranged stamp does not authorise a melee hit")
+FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 210, SCHOOL_MASK_PHYSICAL)
+eq(NS.diagnostics.drawn, _G.__drawnBeforeKind + 1, "a Ranged stamp authorises the WOUND auto shot")
 _G.__now = 3060.06
-FireEvent("UNIT_COMBAT", "nameplate1", "RANGE", "", 210, SCHOOL_MASK_PHYSICAL)
-eq(NS.diagnostics.drawn, _G.__drawnBeforeKind + 1, "the Ranged stamp still authorises the ranged shot")
-_G.__now = 3060.09
-FireEvent("UNIT_COMBAT", "nameplate1", "RANGE", "", 205, SCHOOL_MASK_PHYSICAL)
+FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 205, SCHOOL_MASK_PHYSICAL)
 eq(NS.diagnostics.drawn, _G.__drawnBeforeKind + 1, "one Ranged stamp authorises one shot")
 
 _G.__now = 3061.0
@@ -3211,6 +3324,39 @@ eq(NS.diagnostics.drawn, _G.__drawnBeforeKind + 1, "a melee stamp does not autho
 _G.__now = 3061.09
 FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 150, SCHOOL_MASK_PHYSICAL)
 eq(NS.diagnostics.drawn, _G.__drawnBeforeKind + 2, "the melee stamp still authorises the melee hit")
+
+-- Reverse order at real latency: the ranged WOUND lands ~87 ms before its PLAYER_SWING stamp
+-- and is confirmed by replay, drawn as the auto shot (autoSpellId path through stamp kind 2).
+NS:ClearAttribution()
+FireEvent("PLAYER_ENTER_COMBAT")
+_G.__now = 3080.0
+_G.__drawnBeforeReverse = NS.diagnostics.drawn
+FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 190, SCHOOL_MASK_PHYSICAL)
+eq(NS.diagnostics.drawn, _G.__drawnBeforeReverse, "a ranged WOUND before its stamp waits for confirmation")
+_G.__now = 3080.087
+FireEvent("PLAYER_SWING", 2.0, 2) -- Ranged, 87 ms later
+eq(NS.diagnostics.drawn, _G.__drawnBeforeReverse + 1, "the queued ranged WOUND draws when its stamp confirms it")
+
+-- A stamp-admitted melee WOUND answers to the melee switch after attribution: the
+-- pre-attribution gate cannot know a WOUND is melee until the stamp says so. Placed here,
+-- after the beat-fallback sections, because firing PLAYER_SWING sticks seenSwing for the
+-- rest of the session by design.
+NS:ClearAttribution()
+FireEvent("PLAYER_ENTER_COMBAT")
+_G.__now = 3090.0
+FireEvent("PLAYER_SWING", 2.0, 0)
+NS.diagnostics.drawn = 0
+NS.db.profile.showMeleeDamage = false
+FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 100, SCHOOL_MASK_PHYSICAL)
+eq(NS.diagnostics.drawn, 0, "a stamp-admitted melee WOUND is off when showMeleeDamage is off")
+eq(NS.diagnostics.lastDrop, "that kind of damage is off", "the melee WOUND drop names the category")
+NS.db.profile.showMeleeDamage = true
+NS:ClearAttribution()
+_G.__now = 3091.0
+NS.diagnostics.drawn = 0
+FireEvent("PLAYER_SWING", 2.0, 0)
+FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 100, SCHOOL_MASK_PHYSICAL)
+eq(NS.diagnostics.drawn, 1, "the stamp-admitted melee WOUND draws again when showMeleeDamage is on")
 
 -- The latency probe narrows both swing windows in game and restores them, so the experiment can be
 -- run from the dashboard without a code change.
@@ -3229,6 +3375,118 @@ FireEvent("PLAYER_SWING", 2.0, 0)
 _G.__now = 3071.08
 FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 150, SCHOOL_MASK_PHYSICAL)
 eq(NS.diagnostics.drawn, _G.__probeDrawn + 1, "restoring the shipping window draws that hit again")
+
+-- Regression: white swings on Forever must still draw when CanCompareUnitTokens refuses
+-- UnitIsUnit (plate == getNamePlateForUnit("target") fallback), when PLAYER_SWING arrives
+-- without a prior PLAYER_ENTER_COMBAT, and at 0.15 s latency inside SWING_WINDOW.PLAYER.
+; (function()
+	NS:ClearAttribution()
+	FireEvent("PLAYER_LEAVE_COMBAT")
+	local savedCanCompare = C_Secrets.CanCompareUnitTokens
+	C_Secrets.CanCompareUnitTokens = function() return false end
+	_G.__now = 3075.0
+	local beforeRefused = NS.diagnostics.drawn
+	FireEvent("PLAYER_SWING", 2.0, 0)
+	_G.__now = 3075.04
+	FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 140, SCHOOL_MASK_PHYSICAL)
+	eq(NS.diagnostics.drawn, beforeRefused + 1,
+		"white melee hit draws on PLAYER_SWING even when CanCompareUnitTokens refuses comparison and before PLAYER_ENTER_COMBAT")
+	C_Secrets.CanCompareUnitTokens = savedCanCompare
+
+	_G.__now = 3076.0
+	local beforeLat = NS.diagnostics.drawn
+	FireEvent("PLAYER_SWING", 2.0, 0)
+	_G.__now = 3076.15
+	FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 145, SCHOOL_MASK_PHYSICAL)
+	eq(NS.diagnostics.drawn, beforeLat + 1,
+		"white melee hit 0.15 s after PLAYER_SWING draws under normal latency")
+	_G.__now = 3077.0
+	FireEvent("PLAYER_SWING", 2.0, 0)
+	_G.__now = 3077.25
+	FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 145, SCHOOL_MASK_PHYSICAL)
+	eq(NS.diagnostics.drawn, beforeLat + 2,
+		"own hit 0.25 s after PLAYER_SWING draws (server-confirmation lag inside PLAYER)")
+
+	-- Group/raid hardening: another melee player's GLANCING blow must NOT bypass PLAYER_SWING.
+	NS:ClearAttribution()
+	FireEvent("PLAYER_ENTER_COMBAT")
+	_G.__now = 3078.0
+	local beforeGlance = NS.diagnostics.drawn
+	FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "GLANCING", 95, SCHOOL_MASK_PHYSICAL)
+	eq(NS.diagnostics.drawn, beforeGlance,
+		"another player's GLANCING blow without your PLAYER_SWING is refused")
+	FireEvent("PLAYER_SWING", 2.0, 0)
+	_G.__now = 3078.03
+	FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "GLANCING", 95, SCHOOL_MASK_PHYSICAL)
+	eq(NS.diagnostics.drawn, beforeGlance + 1,
+		"your own GLANCING blow with a pending PLAYER_SWING draws")
+
+	-- Dual-wield: MainHand (0) + OffHand (1) stamps never overwrite each other; a 3rd stranger hit is refused.
+	_G.__now = 3078.5
+	local beforeDW = NS.diagnostics.drawn
+	FireEvent("PLAYER_SWING", 2.4, 0) -- MainHand
+	_G.__now = 3078.52
+	FireEvent("PLAYER_SWING", 1.8, 1) -- OffHand
+	_G.__now = 3078.54
+	FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 210, SCHOOL_MASK_PHYSICAL)
+	_G.__now = 3078.56
+	FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 105, SCHOOL_MASK_PHYSICAL)
+	_G.__now = 3078.58
+	FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 199, SCHOOL_MASK_PHYSICAL)
+	eq(NS.diagnostics.drawn, beforeDW + 2,
+		"dual-wield MainHand + OffHand stamps draw both white hits and refuse a 3rd party hit")
+
+	-- Target swap in a group: a swing stamped on nameplate1 cannot be stolen by a stranger hitting nameplate2.
+	_G.__now = 3079.0
+	local beforeSwap = NS.diagnostics.drawn
+	_G.__unitIsTarget = "nameplate1"
+	plateFrames.target = plateFrames["nameplate1"]
+	FireEvent("PLAYER_SWING", 2.0, 0)
+	_G.__unitIsTarget = "nameplate2"
+	plateFrames.target = plateFrames["nameplate2"]
+	_G.__now = 3079.04
+	FireEvent("UNIT_COMBAT", "nameplate2", "WOUND", "", 180, SCHOOL_MASK_PHYSICAL)
+	eq(NS.diagnostics.drawn, beforeSwap,
+		"a PLAYER_SWING stamped on nameplate1 cannot be claimed by a group member hitting nameplate2")
+	_G.__unitIsTarget = "nameplate1"
+	plateFrames.target = plateFrames["nameplate1"]
+
+	-- Heroic Strike consumes only the MainHand stamp; a simultaneous OffHand white hit still draws.
+	_G.__now = 3079.5
+	local beforeHS = NS.diagnostics.drawn
+	FireEvent("PLAYER_SWING", 2.4, 0)
+	FireEvent("PLAYER_SWING", 1.8, 1)
+	FireCastEvent("UNIT_SPELLCAST_SENT", "player", "Mob", "hs-dw-1", 78)
+	FireCastEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "hs-dw-1", 78)
+	_G.__now = 3079.52
+	FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 320, SCHOOL_MASK_PHYSICAL) -- Heroic Strike
+	_G.__now = 3079.54
+	FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 115, SCHOOL_MASK_PHYSICAL) -- OffHand white hit
+	_G.__now = 3079.56
+	FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 220, SCHOOL_MASK_PHYSICAL) -- stranger hit
+	eq(NS.diagnostics.drawn, beforeHS + 2,
+		"Heroic Strike consumes MainHand only, letting OffHand white hit draw while refusing a 3rd stranger hit")
+
+	-- Reverse-order delivery: UNIT_COMBAT arriving just before PLAYER_SWING still draws once
+	-- PLAYER_SWING confirms within REVERSE; a hit with no PLAYER_SWING ever following never draws.
+	NS:ClearAttribution()
+	FireEvent("PLAYER_ENTER_COMBAT")
+	_G.__now = 3079.70
+	local beforeRev = NS.diagnostics.drawn
+	FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 165, SCHOOL_MASK_PHYSICAL)
+	eq(NS.diagnostics.drawn, beforeRev,
+		"unconfirmed white hit does not draw before PLAYER_SWING arrives")
+	_G.__now = 3079.72
+	FireEvent("PLAYER_SWING", 2.0, 0)
+	eq(NS.diagnostics.drawn, beforeRev + 1,
+		"reverse-ordered UNIT_COMBAT draws immediately when PLAYER_SWING arrives 0.02 s later")
+	_G.__now = 3079.80
+	FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 165, SCHOOL_MASK_PHYSICAL)
+	_G.__now = 3079.95
+	FireEvent("PLAYER_SWING", 2.0, 0)
+	eq(NS.diagnostics.drawn, beforeRev + 2,
+		"reverse-ordered hit 0.15 s before PLAYER_SWING is confirmed inside REVERSE")
+end)()
 
 -- The pet interval follows the pet's own attack speed where the client reports it, so a slow pet
 -- cannot be flooded with somebody else's hits on its target.
@@ -3358,6 +3616,1070 @@ _G.__playerAttackSpeed = nil
 NS.db.profile.attributionMode = "strict"
 
 --------------------------------------------------------------------------------
+-- t6 discriminating reproduction for the Forever melee-white block (t3 ranked
+-- hypotheses H1-H6), flipped by t7. Each case pins its rule by drawn-delta plus
+-- NS.diagnostics.lastDrop, paired with a control: H1/H2 own hits now draw under
+-- the widened PLAYER (0.35s) / REVERSE (0.25s) windows and the FIFO pendingHits
+-- queue; H3 wrong-plate and H4 consumed-stamp controls stay refused; the waiting
+-- path now surfaces its verbatim "waiting for player swing" reason. Amounts are
+-- SECRET on Forever (t2), so cases below use SECRET where a live WOUND would;
+-- plain numbers are used only where the drawn text is asserted.
+--------------------------------------------------------------------------------
+
+; (function()
+	local function drops(reason)
+		return NS.diagnostics.dropped[reason] or 0
+	end
+
+	NS.db.profile.attributionMode = "strict"
+	NS.db.profile.displayMode = "nameplates"
+	NS.db.profile.displayOffTargetText = true
+	NS.db.profile.showMisses = true
+	NS:SetSwingProbe("normal")
+	_G.__groupUnits = nil
+	_G.__raidUnits = nil
+	_G.__hasPet = nil
+	_G.__unitIsPetTarget = nil
+	_G.__playerHarmfulAuras = nil
+	_G.__friendlyUnits = nil
+	_G.__hostileUnits = nil
+	_G.__unattackableUnits = nil
+	_G.__unitThreat = nil
+	_G.__playerAttackSpeed = 2.0
+	plateFrames["nameplate2"] = plateFrames["nameplate2"] or CreateFrame("Frame", "Plate2T6")
+	_G.__unitIsTarget = "nameplate1"
+	plateFrames.target = plateFrames["nameplate1"]
+
+	-- H6 settler (registration + handler): PLAYER_SWING must reach its handler and
+	-- count a swing. In game the same question is d.swings == 0 with d.events > 0.
+	NS:ClearAttribution()
+	FireEvent("PLAYER_ENTER_COMBAT")
+	_G.__now = 3300.0
+	local swingsBefore = NS.diagnostics.swings
+	local swingDispatched = FireEvent("PLAYER_SWING", 2.0, 0)
+	ok(swingDispatched == true, "H6: PLAYER_SWING is registered and reaches its handler")
+	eq(NS.diagnostics.swings, swingsBefore + 1, "H6: a dispatched PLAYER_SWING increments diagnostics.swings")
+
+	-- H1 prime (forward lag): PLAYER_SWING fires at swing start, the server-
+	-- confirmed WOUND lands +0.25s later. t7 widened SWING_WINDOW.PLAYER (0.18s ->
+	-- 0.35s) to cover confirmation lag, so the own-shaped hit now draws on the stamp.
+	NS:ClearAttribution()
+	FireEvent("PLAYER_ENTER_COMBAT")
+	_G.__now = 3301.0
+	FireEvent("PLAYER_SWING", 2.0, 0)
+	_G.__now = 3301.25
+	local beforeH1 = NS.diagnostics.drawn
+	local genericBeforeH1 = drops("not your damage")
+	FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", SECRET, SCHOOL_MASK_PHYSICAL)
+	eq(NS.diagnostics.drawn, beforeH1 + 1,
+		"H1 fixed: own WOUND at +0.25s forward lag draws inside the widened PLAYER window")
+	eq(drops("not your damage"), genericBeforeH1, "H1 fixed: the generic drop counter no longer climbs for this hit")
+
+	-- H1 vs isMiss split (captain addition): a miss at the SAME +0.25s lag takes
+	-- the same stamp gate (converted check skipped for isMiss :4018 is not the
+	-- blocker), while a miss at fresh lag draws -- lag, not outcome type, blocks.
+	NS:ClearAttribution()
+	FireEvent("PLAYER_ENTER_COMBAT")
+	_G.__now = 3302.0
+	FireEvent("PLAYER_SWING", 2.0, 0)
+	_G.__now = 3302.04
+	local beforeMissFresh = NS.diagnostics.drawn
+	local missesBefore = NS.diagnostics.misses
+	FireEvent("UNIT_COMBAT", "nameplate1", "MISS", "", 0, 0)
+	eq(NS.diagnostics.drawn, beforeMissFresh + 1, "H1 control: a MISS at fresh +0.04s lag draws on the same stamp")
+	eq(NS.diagnostics.misses, missesBefore + 1, "H1 control: the fresh-lag miss is counted as a miss")
+	NS:ClearAttribution()
+	FireEvent("PLAYER_ENTER_COMBAT")
+	_G.__now = 3303.0
+	FireEvent("PLAYER_SWING", 2.0, 0)
+	_G.__now = 3303.25
+	local beforeMissLate = NS.diagnostics.drawn
+	local missesBeforeLate = NS.diagnostics.misses
+	FireEvent("UNIT_COMBAT", "nameplate1", "MISS", "", 0, 0)
+	eq(NS.diagnostics.drawn, beforeMissLate + 1,
+		"H1 fixed: a MISS at +0.25s lag draws like the WOUND (lag was the blocker, not outcome type)")
+	eq(NS.diagnostics.misses, missesBeforeLate + 1, "H1 fixed: the late miss is counted as a miss")
+
+	-- H1/H6 amplifier: seenSwing is sticky-true (:3558) and ClearAttribution does
+	-- not reset it, so the attack-speed beat fallback (:4059+) stays unreachable
+	-- for the whole session once any PLAYER_SWING has fired. t7 kept the stickiness
+	-- (the fix bets on H1/H2 windows, not on re-enabling the beat inference); the
+	-- refusal now carries the distinct waiting reason.
+	NS:ClearAttribution()
+	FireEvent("PLAYER_ENTER_COMBAT")
+	_G.__now = 3304.0
+	local beforeSticky = NS.diagnostics.drawn
+	FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", SECRET, SCHOOL_MASK_PHYSICAL)
+	eq(NS.diagnostics.drawn, beforeSticky,
+		"H6 amplifier: after ClearAttribution a beat-anchored WOUND with no stamp is still refused (seenSwing sticky)")
+	eq(NS.diagnostics.lastDrop, "waiting for player swing", "H6 amplifier: the sticky seenSwing refusal carries the distinct waiting reason")
+
+	-- H2 co-prime (reverse lag): WOUND arrives BEFORE its PLAYER_SWING by +0.15s.
+	-- t7 widened SWING_WINDOW.REVERSE (0.08s -> 0.25s), so the queued hit is now
+	-- confirmed and replayed when the stamp lands.
+	NS:ClearAttribution()
+	FireEvent("PLAYER_ENTER_COMBAT")
+	_G.__now = 3305.0
+	local beforeRev = NS.diagnostics.drawn
+	FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", SECRET, SCHOOL_MASK_PHYSICAL)
+	eq(NS.diagnostics.drawn, beforeRev, "H2 repro: a reverse-ordered WOUND does not draw before its stamp")
+	_G.__now = 3305.15
+	FireEvent("PLAYER_SWING", 2.0, 0)
+	eq(NS.diagnostics.drawn, beforeRev + 1,
+		"H2 fixed: PLAYER_SWING +0.15s after the WOUND confirms and replays the queued hit inside REVERSE")
+
+	-- H2 queue (formerly single-slot pendingHit overwrite): two waiting hits land
+	-- before one stamp. t7 queues them FIFO: the stamp confirms the OLDEST hit and
+	-- the second stays queued (not silently overwritten) until its own swing or
+	-- expiry past REVERSE. One stamp still authorises exactly one number.
+	NS:ClearAttribution()
+	FireEvent("PLAYER_ENTER_COMBAT")
+	_G.__now = 3306.0
+	local beforeOverwrite = NS.diagnostics.drawn
+	FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 111, SCHOOL_MASK_PHYSICAL)
+	_G.__now = 3306.02
+	FireEvent("UNIT_COMBAT", "target", "WOUND", "", 222, SCHOOL_MASK_PHYSICAL)
+	eq(NS.diagnostics.drawn, beforeOverwrite, "H2 repro: neither pre-stamp WOUND draws before PLAYER_SWING")
+	createdFontStrings = {}
+	_G.__now = 3306.04
+	FireEvent("PLAYER_SWING", 2.0, 0)
+	eq(NS.diagnostics.drawn, beforeOverwrite + 1, "H2 fixed: replay after the stamp draws exactly one of the two waiting hits")
+	local replayFS = _G.__lastNumberFontString
+	eq(replayFS and replayFS._text, "111",
+		"H2 fixed: the replayed hit is the OLDEST waiting hit (111 queued FIFO, not overwritten by 222)")
+	_G.__now = 3308.04
+	FireEvent("PLAYER_SWING", 2.0, 0)
+	eq(NS.diagnostics.drawn, beforeOverwrite + 1,
+		"H2 fixed: the queued second hit expires past REVERSE at the next swing instead of drawing late")
+
+	-- H3 plate pin (control, must stay refused post-fix): a stamp pinned to
+	-- nameplate1 cannot be claimed by a hit on nameplate2 (:3554-3556 vs :4005),
+	-- and the mismatched hit does not consume it -- the matching plate draws after.
+	plateFrames.target = plateFrames["nameplate1"]
+	_G.__unitIsTarget = "nameplate1"
+	NS:ClearAttribution()
+	FireEvent("PLAYER_ENTER_COMBAT")
+	_G.__now = 3307.0
+	FireEvent("PLAYER_SWING", 2.0, 0)
+	plateFrames.target = plateFrames["nameplate2"]
+	_G.__unitIsTarget = "nameplate2"
+	_G.__now = 3307.04
+	local beforePin = NS.diagnostics.drawn
+	FireEvent("UNIT_COMBAT", "nameplate2", "WOUND", "", SECRET, SCHOOL_MASK_PHYSICAL)
+	eq(NS.diagnostics.drawn, beforePin, "H3 control: a fresh-lag hit on the wrong plate cannot claim the stamp")
+	eq(NS.diagnostics.lastDrop, "waiting for player swing", "H3 control: the plate-pin refusal carries the distinct waiting reason")
+	plateFrames.target = plateFrames["nameplate1"]
+	_G.__unitIsTarget = "nameplate1"
+	_G.__now = 3307.06
+	FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", SECRET, SCHOOL_MASK_PHYSICAL)
+	eq(NS.diagnostics.drawn, beforePin + 1, "H3 control: the same stamp still draws for its pinned plate (mismatch did not consume it)")
+
+	-- H4 strand/steal (control): the first WOUND inside the window consumes the
+	-- stamp whoever sent it (:4050-4051); a second own-shaped WOUND is refused.
+	-- POST-FIX must NOT admit the second hit on the same stamp (one swing, one
+	-- number, pin :2608) -- H4 is inherent to a bearer stamp, not a window bug.
+	NS:ClearAttribution()
+	FireEvent("PLAYER_ENTER_COMBAT")
+	_G.__now = 3308.0
+	FireEvent("PLAYER_SWING", 2.0, 0)
+	_G.__now = 3308.02
+	local beforeStrand = NS.diagnostics.drawn
+	FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", SECRET, SCHOOL_MASK_PHYSICAL)
+	eq(NS.diagnostics.drawn, beforeStrand + 1, "H4 control: the first hit in the stamp window draws and consumes the stamp")
+	_G.__now = 3308.05
+	FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", SECRET, SCHOOL_MASK_PHYSICAL)
+	eq(NS.diagnostics.drawn, beforeStrand + 1, "H4 strand: a second WOUND on the consumed stamp is refused")
+	eq(NS.diagnostics.lastDrop, "waiting for player swing", "H4 strand: the stranded hit drops via the distinct waiting reason")
+
+	-- H5 converted overreach: a queued Heroic Strike (age <= NEXT_SWING_PENDING
+	-- 3.6s :4029) converts a SWING-action white even before the ability lands.
+	-- Unlike H1-H4 this refusal keeps its verbatim reason (:4039). POST-FIX FLIP
+	-- only if t7 narrows the pending window; the no-queue control must draw either way.
+	NS:ClearAttribution()
+	FireEvent("PLAYER_ENTER_COMBAT")
+	_G.__unitIsTarget = "nameplate1"
+	plateFrames.target = plateFrames["nameplate1"]
+	_G.__now = 3309.0
+	castAt("nameplate1", 78) -- Heroic Strike queued, not yet landed
+	FireEvent("PLAYER_SWING", 2.0, 0)
+	_G.__now = 3309.04
+	local beforeConverted = NS.diagnostics.drawn
+	FireEvent("UNIT_COMBAT", "nameplate1", "SWING", "", 150, SCHOOL_MASK_PHYSICAL)
+	eq(NS.diagnostics.drawn, beforeConverted, "H5 repro: a SWING white is refused while Heroic Strike is queued")
+	eq(NS.diagnostics.lastDrop, "swing converted by an ability",
+		"H5 repro: the converted refusal keeps its verbatim reason, distinct from the H1 generic waiting path")
+	NS:ClearAttribution()
+	FireEvent("PLAYER_ENTER_COMBAT")
+	_G.__now = 3310.0
+	FireEvent("PLAYER_SWING", 2.0, 0)
+	_G.__now = 3310.04
+	FireEvent("UNIT_COMBAT", "nameplate1", "SWING", "", 150, SCHOOL_MASK_PHYSICAL)
+	eq(NS.diagnostics.drawn, beforeConverted + 1, "H5 control: the same SWING white draws with no next-swing ability queued")
+
+	-- ClassicNumbers spacing, t7 Option A: colStep = max(68, maxSize*3.2) *
+	-- animations.classicSpacingScale (default 0.8), row step unchanged. At size 20
+	-- the two-hit delta is 68*0.8 = 54.4 and the row step stays exactly
+	-- max(28, 20*1.35+8) = 35. Scale 1.0 restores the 68px delta; a missing leaf
+	-- falls back to the 0.8 default. Layout is observable via classicLaneX/Y.
+	local libAnimate = NS.libAnimate
+	local function tickAllT6()
+		if finalTick then
+			local ticked, tickErr = pcall(finalTick, NS.frame)
+			if not ticked then return false, tickErr end
+		end
+		if libAnimate and libAnimate.driverFrame and libAnimate.driverFrame:IsShown() then
+			local driverUpdate = libAnimate.driverFrame._scripts and libAnimate.driverFrame._scripts["OnUpdate"]
+			if driverUpdate then
+				local okLib, errLib = pcall(driverUpdate, libAnimate.driverFrame)
+				if not okLib then return false, errLib end
+			end
+		end
+		return true
+	end
+
+	_G.__now = _G.__now + 10
+	tickAllT6()
+	NS.db.profile.xOffset = 0
+	NS.db.profile.yOffset = 0
+	NS:DisplayText(nil, "111", 20, "classicnumbers", nil, false, "Riptide", "nameplate1", 1, 1, 1)
+	local spHit1 = _G.__lastNumberFontString
+	NS:DisplayText(nil, "222", 20, "classicnumbers", nil, false, "Lightning Bolt", "nameplate1", 1, 1, 1)
+	local spHit2 = _G.__lastNumberFontString
+	ok(spHit1 and spHit2 and spHit2.classicLaneX ~= nil and spHit1.classicLaneX ~= nil
+		and math.abs(math.abs(spHit2.classicLaneX - spHit1.classicLaneX) - 54.4) < 0.001,
+		"spacing pin (Option A): two-hit classicnumbers delta is 54.4px at size 20 under the 0.8 default scale",
+		spHit1 and spHit2 and tostring(spHit1.classicLaneX) .. "/" .. tostring(spHit2.classicLaneX))
+	NS:DisplayText(nil, "999", 20, "classicnumbers", nil, true, "Lava Burst", "nameplate1", 1, 1, 1)
+	local spCrit = _G.__lastNumberFontString
+	NS:DisplayText(nil, "444", 20, "classicnumbers", nil, false, "Earth Shock", "nameplate1", 1, 1, 1)
+	ok(spHit1 and spCrit and spHit1.classicLaneY == 35,
+		"spacing pin (Option A): the 4th hit pushes the oldest to row step exactly 35px at size 20 (row step unscaled)",
+		spHit1 and tostring(spHit1.classicLaneY))
+
+	-- The scale actually moves colStep: at 1.0 the same two-hit layout is the old
+	-- unscaled 68px delta, and a missing leaf falls back to the 0.8 default (54.4px).
+	_G.__now = _G.__now + 10
+	tickAllT6()
+	NS.db.profile.animations.classicSpacingScale = 1.0
+	NS:DisplayText(nil, "555", 20, "classicnumbers", nil, false, "Riptide", "nameplate1", 1, 1, 1)
+	local spScale1 = _G.__lastNumberFontString
+	NS:DisplayText(nil, "666", 20, "classicnumbers", nil, false, "Lightning Bolt", "nameplate1", 1, 1, 1)
+	local spScale2 = _G.__lastNumberFontString
+	ok(spScale1 and spScale2 and spScale1.classicLaneX ~= nil and spScale2.classicLaneX ~= nil
+		and math.abs(math.abs(spScale2.classicLaneX - spScale1.classicLaneX) - 68) < 0.001,
+		"spacing pin: classicSpacingScale 1.0 restores the 68px two-hit delta",
+		spScale1 and spScale2 and tostring(spScale1.classicLaneX) .. "/" .. tostring(spScale2.classicLaneX))
+	_G.__now = _G.__now + 10
+	tickAllT6()
+	NS.db.profile.animations.classicSpacingScale = nil
+	NS:DisplayText(nil, "777", 20, "classicnumbers", nil, false, "Riptide", "nameplate1", 1, 1, 1)
+	local spNil1 = _G.__lastNumberFontString
+	NS:DisplayText(nil, "888", 20, "classicnumbers", nil, false, "Lightning Bolt", "nameplate1", 1, 1, 1)
+	local spNil2 = _G.__lastNumberFontString
+	ok(spNil1 and spNil2 and spNil1.classicLaneX ~= nil and spNil2.classicLaneX ~= nil
+		and math.abs(math.abs(spNil2.classicLaneX - spNil1.classicLaneX) - 54.4) < 0.001,
+		"spacing pin: a missing classicSpacingScale leaf falls back to the 0.8 default (54.4px)",
+		spNil1 and spNil2 and tostring(spNil1.classicLaneX) .. "/" .. tostring(spNil2.classicLaneX))
+	NS.db.profile.animations.classicSpacingScale = 0.8
+
+	-- Restore shared state for anything after this section.
+	_G.__now = _G.__now + 5
+	tickAllT6()
+	plateFrames["nameplate2"] = nil
+	_G.__playerAttackSpeed = nil
+	FireEvent("PLAYER_LEAVE_COMBAT")
+	NS:ClearAttribution()
+end)()
+
+--------------------------------------------------------------------------------
+
+--------------------------------------------------------------------------------
+-- Live-report pins: white damage (own and pet) discarded as "waiting for player
+-- swing" (315 in one copied report), the tight window probe found left at 0.05 s
+-- in the saved diagnostics, and pet hits on the player's own target. Each case
+-- pins the drawn delta plus the drop reason.
+--------------------------------------------------------------------------------
+; (function()
+	NS.db.profile.attributionMode = "strict"
+	NS.db.profile.displayMode = "nameplates"
+	NS.db.profile.displayOffTargetText = true
+	NS.db.profile.attributePetTargets = true
+	NS:SetSwingProbe("normal")
+	_G.__unitIsTarget = "nameplate1"
+	plateFrames.target = plateFrames["nameplate1"]
+
+	-- Forward lag beyond the old 0.35 s window: the own hit at +0.6 s draws on the stamp.
+	NS:ClearAttribution()
+	FireEvent("PLAYER_ENTER_COMBAT")
+	_G.__now = 3400.0
+	FireEvent("PLAYER_SWING", 2.0, 0)
+	_G.__now = 3400.6
+	local beforeFwd = NS.diagnostics.drawn
+	FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 150, SCHOOL_MASK_PHYSICAL)
+	eq(NS.diagnostics.drawn, beforeFwd + 1, "live pin: own hit 0.6 s after the stamp draws inside PLAYER")
+
+	-- Reverse lag 0.3 s (hit before its stamp) confirms within REVERSE.
+	NS:ClearAttribution()
+	FireEvent("PLAYER_ENTER_COMBAT")
+	_G.__now = 3402.0
+	local beforeRev2 = NS.diagnostics.drawn
+	FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 140, SCHOOL_MASK_PHYSICAL)
+	eq(NS.diagnostics.drawn, beforeRev2, "live pin: reverse-ordered hit waits for its stamp")
+	_G.__now = 3402.3
+	FireEvent("PLAYER_SWING", 2.0, 0)
+	eq(NS.diagnostics.drawn, beforeRev2 + 1, "live pin: hit 0.3 s before its stamp is confirmed and replayed")
+
+	-- Pet striking the player's own target with no player stamp pending: the hit falls
+	-- through to the pet interval instead of dying as "waiting for player swing".
+	NS:ClearAttribution()
+	FireEvent("PLAYER_ENTER_COMBAT")
+	_G.__hasPet = true
+	_G.__unitIsPetTarget = "nameplate1"
+	_G.__petAttackSpeed = 2.0
+	_G.__now = 3404.0
+	local beforePetShared = NS.diagnostics.drawn
+	FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 110, SCHOOL_MASK_PHYSICAL)
+	eq(NS.diagnostics.drawn, beforePetShared + 1,
+		"live pin: pet hit on the shared target draws on the pet interval with no player stamp")
+	_G.__now = 3404.05
+	FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 95, SCHOOL_MASK_PHYSICAL)
+	eq(NS.diagnostics.drawn, beforePetShared + 1, "live pin: a second hit inside the pet interval stays refused")
+	eq(NS.diagnostics.lastDrop, "waiting for player swing",
+		"live pin: the refused shared-target hit surfaces the waiting reason")
+
+	-- The victim reported under the literal "pettarget" token: its plate resolves via
+	-- includeForbidden and the hit draws on the pet interval.
+	NS:ClearAttribution()
+	plateFrames["pettarget"] = CreateFrame("Frame", "PlatePetTargetLive")
+	_G.__now = 3406.0
+	local beforePetToken = NS.diagnostics.drawn
+	FireEvent("UNIT_COMBAT", "pettarget", "WOUND", "", 105, SCHOOL_MASK_PHYSICAL)
+	eq(NS.diagnostics.drawn, beforePetToken + 1,
+		"live pin: a hit reported as pettarget draws on its plate via includeForbidden")
+
+	-- Pet-target comparison refused by the client: the plain-name fallback still
+	-- admits the pet's hit; a refusal is not read as "not the pet's target".
+	NS:ClearAttribution()
+	_G.__unitIsPetTarget = nil
+	_G.__unitNames = { nameplate2 = "Rabid Wolf", pettarget = "Rabid Wolf" }
+	plateFrames["nameplate2"] = CreateFrame("Frame", "PlatePetNameLive")
+	local savedCanCompare2 = C_Secrets.CanCompareUnitTokens
+	C_Secrets.CanCompareUnitTokens = function(u1, u2) return u2 ~= "pettarget" end
+	_G.__now = 3408.0
+	local beforePetName = NS.diagnostics.drawn
+	FireEvent("UNIT_COMBAT", "nameplate2", "WOUND", "", 115, SCHOOL_MASK_PHYSICAL)
+	C_Secrets.CanCompareUnitTokens = savedCanCompare2
+	_G.__unitNames = nil
+	eq(NS.diagnostics.drawn, beforePetName + 1,
+		"live pin: pet hit draws on the plain-name fallback when the pettarget comparison is refused")
+
+	-- Waiting sub-reasons are counted separately, so a report can name the check
+	-- that failed instead of one bucket: no stamp, stale stamp, wrong plate.
+	NS:ClearAttribution()
+	FireEvent("PLAYER_ENTER_COMBAT")
+	_G.__now = 3412.0
+	local beforeNoStamp = NS.diagnostics.waitNoStamp or 0
+	local beforeUnits = (NS.diagnostics.units or {})["nameplate1"] or 0
+	local beforeNoStampDrawn = NS.diagnostics.drawn
+	FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 150, SCHOOL_MASK_PHYSICAL)
+	eq(NS.diagnostics.waitNoStamp, beforeNoStamp + 1, "diagnostics pin: a hit with no stamp pending counts as no-stamp")
+	eq(NS.diagnostics.drawn, beforeNoStampDrawn, "diagnostics pin: the no-stamp hit does not draw")
+	ok(((NS.diagnostics.units or {})["nameplate1"] or 0) > beforeUnits,
+		"diagnostics pin: the victim token histogram counts the hit")
+
+	NS:ClearAttribution()
+	FireEvent("PLAYER_ENTER_COMBAT")
+	_G.__now = 3414.0
+	FireEvent("PLAYER_SWING", 2.0, 0)
+	_G.__now = 3416.0
+	local beforeStale = NS.diagnostics.waitStale or 0
+	local beforeStaleDrawn = NS.diagnostics.drawn
+	FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 150, SCHOOL_MASK_PHYSICAL)
+	eq(NS.diagnostics.waitStale, beforeStale + 1, "diagnostics pin: a hit 2 s after its stamp counts as stale")
+	eq(NS.diagnostics.drawn, beforeStaleDrawn, "diagnostics pin: the stale hit does not draw")
+
+	NS:ClearAttribution()
+	FireEvent("PLAYER_ENTER_COMBAT")
+	_G.__unitIsTarget = "nameplate1"
+	plateFrames.target = plateFrames["nameplate1"]
+	_G.__now = 3418.0
+	FireEvent("PLAYER_SWING", 2.0, 0)
+	_G.__unitIsTarget = "nameplate2"
+	plateFrames.target = plateFrames["nameplate2"]
+	_G.__now = 3418.04
+	local beforePlate = NS.diagnostics.waitPlate or 0
+	local beforePlateDrawn = NS.diagnostics.drawn
+	FireEvent("UNIT_COMBAT", "nameplate2", "WOUND", "", 150, SCHOOL_MASK_PHYSICAL)
+	eq(NS.diagnostics.waitPlate, beforePlate + 1, "diagnostics pin: a fresh stamp on another plate counts as wrong-plate")
+	eq(NS.diagnostics.drawn, beforePlateDrawn, "diagnostics pin: the wrong-plate hit does not draw")
+	_G.__unitIsTarget = "nameplate1"
+	plateFrames.target = plateFrames["nameplate1"]
+	_G.__now = 3418.06
+	FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 150, SCHOOL_MASK_PHYSICAL)
+	eq(NS.diagnostics.drawn, beforePlateDrawn + 1, "diagnostics pin: the mismatched hit did not consume the stamp")
+
+	-- Pet counters move with the name-fallback admission: refusal seen, fallback
+	-- matched, pet hit admitted.
+	NS:ClearAttribution()
+	_G.__unitNames = { nameplate2 = "Rabid Wolf", pettarget = "Rabid Wolf" }
+	local savedCanCompare3 = C_Secrets.CanCompareUnitTokens
+	C_Secrets.CanCompareUnitTokens = function(u1, u2) return u2 ~= "pettarget" end
+	local beforePetRefused = NS.diagnostics.petRefused or 0
+	local beforePetFallback = NS.diagnostics.petNameFallback or 0
+	local beforePetAdmitted = NS.diagnostics.petAdmitted or 0
+	_G.__now = 3420.0
+	FireEvent("UNIT_COMBAT", "nameplate2", "WOUND", "", 115, SCHOOL_MASK_PHYSICAL)
+	C_Secrets.CanCompareUnitTokens = savedCanCompare3
+	_G.__unitNames = nil
+	ok((NS.diagnostics.petRefused or 0) > beforePetRefused,
+		"diagnostics pin: a refused pettarget comparison is counted")
+	ok((NS.diagnostics.petNameFallback or 0) > beforePetFallback,
+		"diagnostics pin: a name-fallback match is counted")
+	eq(NS.diagnostics.petAdmitted, beforePetAdmitted + 1, "diagnostics pin: the pet admission is counted")
+
+	-- Tight probe self-restores: after its deadline, and on leaving combat.
+	NS:ClearAttribution()
+	_G.__now = 3410.0
+	NS:SetSwingProbe("tight")
+	ok(NS:SetSwingProbe() <= 0.06, "live pin: tight probe narrows the window")
+	_G.__now = 3410 + 46
+	ok(NS:SetSwingProbe() > 0.06, "live pin: tight probe restores itself after its deadline")
+	NS:SetSwingProbe("tight")
+	FireEvent("PLAYER_REGEN_ENABLED")
+	ok(NS:SetSwingProbe() > 0.06, "live pin: leaving combat restores the shipping window from a tight probe")
+
+	_G.__hasPet = nil
+	_G.__unitIsPetTarget = nil
+	_G.__petAttackSpeed = nil
+	plateFrames["pettarget"] = nil
+	plateFrames["nameplate2"] = nil
+	NS:SetSwingProbe("normal")
+	NS:ClearAttribution()
+end)()
+
+
+--------------------------------------------------------------------------------
+-- v1.77 widgets: typed slider values, gating, wheel/reset, switch knob, scroll
+-- drag and the What's New popup (additive checks, stub-driven through _scripts)
+--------------------------------------------------------------------------------
+
+;(function()
+	local W = NS.W
+	ok(W ~= nil and W.SliderRow ~= nil, "widget toolkit is exposed for the v1.77 checks")
+
+	local function newSlider(initial, minimum, maximum, step, enabledWhen)
+		local state = { value = initial }
+		local parent = CreateFrame("Frame", nil, UIParent)
+		local _, slider = W.SliderRow(parent, 0, "Test slider", minimum, maximum, step,
+			function() return state.value end,
+			function(v) state.value = v end,
+			400, nil, enabledWhen, 50)
+		return state, slider
+	end
+
+	-- Typed entry: commits, snaps to step, clamps to range, refuses garbage.
+	local state, slider = newSlider(50, 0, 100, 5, nil)
+	local box = slider and slider.valueBox
+	ok(box ~= nil, "the slider exposes its typed-value box")
+	if box then
+		box:SetText("62")
+		box._scripts.OnEditFocusGained(box)
+		box._scripts.OnEditFocusLost(box)
+		eq(state.value, 60, "typed value snaps to the step (62 -> 60 at step 5)")
+		box:SetText("9999")
+		box._scripts.OnEnterPressed(box)
+		eq(state.value, 100, "typed value above the range clamps to max")
+		box:SetText("garbage")
+		box._scripts.OnEditFocusLost(box)
+		eq(state.value, 100, "garbage typed value is refused (stored value unchanged)")
+		box:SetText("")
+		box._scripts.OnEditFocusLost(box)
+		eq(state.value, 100, "empty typed value is refused")
+	end
+
+	-- Wheel stepping, bounds, and the Shift multiplier (stubbed global, restored after).
+	if slider and slider._scripts.OnMouseWheel then
+		slider._scripts.OnMouseWheel(slider, 1)
+		eq(state.value, 100, "wheel up at max stays clamped")
+		slider._scripts.OnMouseWheel(slider, -1)
+		eq(state.value, 95, "wheel down steps one step")
+		local savedShift = _G.IsShiftKeyDown
+		_G.IsShiftKeyDown = function() return true end
+		slider._scripts.OnMouseWheel(slider, -1)
+		eq(state.value, 70, "Shift wheel steps five steps")
+		_G.IsShiftKeyDown = savedShift
+	end
+
+	-- Right-click reset to the schema default; left-click does nothing.
+	if slider and slider._scripts.OnMouseDown then
+		slider._scripts.OnMouseDown(slider, "LeftButton")
+		eq(state.value, 70, "left mouse-down does not reset the slider")
+		slider._scripts.OnMouseDown(slider, "RightButton")
+		eq(state.value, 50, "right-click resets the slider to its default")
+	end
+
+	-- Gated rows refuse typed entry, wheel and reset alike: the box is disabled
+	-- with the slider and every commit path checks the gate.
+	local gatedState, gatedSlider = newSlider(50, 0, 100, 5, function() return false end)
+	local gatedBox = gatedSlider and gatedSlider.valueBox
+	ok(gatedSlider and gatedSlider.isDisabled == true, "gated slider reports disabled")
+	ok(gatedBox ~= nil and gatedBox._enabled == false, "gated slider's typed box is disabled with it")
+	if gatedBox then
+		gatedBox:SetText("10")
+		gatedBox._scripts.OnEditFocusLost(gatedBox)
+		eq(gatedState.value, 50, "gated slider refuses typed entry")
+	end
+	if gatedSlider and gatedSlider._scripts.OnMouseWheel then
+		gatedSlider._scripts.OnMouseWheel(gatedSlider, -1)
+		eq(gatedState.value, 50, "gated slider refuses wheel stepping")
+	end
+	if gatedSlider and gatedSlider._scripts.OnMouseDown then
+		gatedState.value = 80
+		gatedSlider._scripts.OnMouseDown(gatedSlider, "RightButton")
+		eq(gatedState.value, 80, "gated slider refuses right-click reset")
+	end
+
+	-- Switch knob: animates to the target and stops; rests at the inset for its side.
+	local switchOn = true
+	local switchParent = CreateFrame("Frame", nil, UIParent)
+	local switchButton = W.Switch(switchParent, function() return switchOn end, function(v) switchOn = v end)
+	local function settleSwitch(button)
+		local guard = 0
+		while button._scripts and button._scripts.OnUpdate and guard < 20 do
+			button._scripts.OnUpdate(button, 0.05)
+			guard = guard + 1
+		end
+	end
+	switchButton:Refresh()
+	settleSwitch(switchButton)
+	eq(switchButton.knobT, 1, "switch knob settles at the on target")
+	ok(switchButton._scripts.OnUpdate == nil, "settled switch clears its OnUpdate (no idle cost)")
+	ok(switchButton.knob._point and switchButton.knob._point[1] == "LEFT" and switchButton.knob._point[2] == 25,
+		"switch knob rests at the on inset (44 - 3 - 16 = 25)", switchButton.knob._point and switchButton.knob._point[2])
+	switchButton._scripts.OnClick(switchButton)
+	settleSwitch(switchButton)
+	eq(switchButton.knobT, 0, "switch knob settles back at the off target")
+	ok(switchButton.knob._point and switchButton.knob._point[2] == 3, "switch knob rests at the off inset (3)")
+	-- A zero-length tick snaps instead of never clearing.
+	switchOn = true
+	switchButton:Refresh()
+	if switchButton._scripts.OnUpdate then switchButton._scripts.OnUpdate(switchButton, 0) end
+	eq(switchButton.knobT, 1, "zero-length switch tick snaps to the target")
+
+	-- Scroll thumb drag clamps the content offset at both ends.
+	local scrollParent = CreateFrame("Frame", nil, UIParent)
+	local viewport = W.ScrollPage(scrollParent, 200, 100)
+	viewport:SetContentHeight(500)
+	local thumb = viewport.thumb
+	ok(thumb ~= nil, "the scroll page exposes its draggable thumb")
+	if thumb then
+		local cursorY = 500
+		local savedCursor = _G.GetCursorPosition
+		_G.GetCursorPosition = function() return 0, cursorY end
+		thumb._scripts.OnMouseDown(thumb, "LeftButton")
+		cursorY = 0
+		if thumb._scripts.OnUpdate then thumb._scripts.OnUpdate(thumb, 0.016) end
+		local point = viewport.content._point
+		ok(point ~= nil and point[3] ~= nil and point[3] >= 399,
+			"scroll drag to the bottom clamps at max offset (400)", point and point[3])
+		cursorY = 5000
+		if thumb._scripts.OnUpdate then thumb._scripts.OnUpdate(thumb, 0.016) end
+		point = viewport.content._point
+		ok(point ~= nil and point[3] ~= nil and point[3] <= 1,
+			"scroll drag past the top clamps at offset 0", point and point[3])
+		_G.GetCursorPosition = savedCursor
+	end
+
+	-- What's New popup: forced show builds and shows, seen-version recorded, the
+	-- non-forced repeat and the opt-out stay suppressed.
+	local savedMeta = _G.GetAddOnMetadata
+	_G.GetAddOnMetadata = function() return "1.77" end
+	NS.db.profile.showWhatsNew = true
+	NS.db.profile.whatsNewSeenVersion = nil
+	ok(type(NS.showWhatsNewPopup) == "function", "the What's New popup function exists")
+	eq(NS.showWhatsNewPopup(true), true, "forced What's New show succeeds")
+	ok(NS.whatsNewFrame ~= nil and NS.whatsNewFrame._shown == true, "forced What's New builds and shows the popup")
+	eq(NS.db.profile.whatsNewSeenVersion, "1.77", "showing What's New records the seen version")
+	if NS.whatsNewFrame then NS.whatsNewFrame:Hide() end
+	eq(NS.showWhatsNewPopup(false), false, "second non-forced What's New show is suppressed for the seen version")
+	ok(NS.whatsNewFrame ~= nil and NS.whatsNewFrame._shown == false, "suppressed What's New stays hidden")
+	NS.db.profile.whatsNewSeenVersion = nil
+	NS.db.profile.showWhatsNew = false
+	eq(NS.showWhatsNewPopup(false), false, "opted-out What's New never shows unforced")
+	NS.db.profile.showWhatsNew = true
+	_G.GetAddOnMetadata = savedMeta
+end)()
+
+
+--------------------------------------------------------------------------------
+-- v1.77 migration: arc/sway/wave/zoom/bounce dispatch, crit pop variants, classic
+-- stagger, shape-leaf refresh, icon pop and the preview grid lifecycle (additive)
+--------------------------------------------------------------------------------
+
+;(function()
+	local libAnimate = NS.libAnimate
+	local function tickAll()
+		local okTick, errTick = pcall(finalTick, NS.frame)
+		if not okTick then return false, errTick end
+		if libAnimate and libAnimate.driverFrame and libAnimate.driverFrame:IsShown() then
+			local driverUpdate = libAnimate.driverFrame._scripts and libAnimate.driverFrame._scripts["OnUpdate"]
+			if driverUpdate then
+				local okLib, errLib = pcall(driverUpdate, libAnimate.driverFrame)
+				if not okLib then return false, errLib end
+			end
+		end
+		return true
+	end
+
+	local function definitionOf(fs)
+		local state = libAnimate and fs and libAnimate.activeAnimations[fs]
+		return state and state.definition or nil
+	end
+
+	ok(libAnimate ~= nil, "migration: LibAnimate is attached for the v1.77 style checks")
+
+	-- Every migrated/new registration resolves (bases, crit twins L/R, icon pop).
+	local missing
+	for _, name in ipairs({ "nsctArcLeft", "nsctArcRight", "nsctArcLeftCrit", "nsctArcRightCrit",
+		"nsctSwayLeft", "nsctSwayRight", "nsctSwayLeftCrit", "nsctSwayRightCrit",
+		"nsctWaveLeft", "nsctWaveRight", "nsctWaveLeftCrit", "nsctWaveRightCrit",
+		"nsctZoomIn", "nsctZoomInCrit", "nsctBounceIn", "nsctBounceInCrit",
+		"nsctVerticalUpCrit", "nsctVerticalDownCrit", "nsctClassicRiseCrit", "nsctRainfallCrit",
+		"nsctCritPopScale" }) do
+		if not (libAnimate and libAnimate:GetAnimationInfo(name)) then missing = name end
+	end
+	ok(missing == nil, "migration: all arc/sway/wave/zoom/bounce/crit registrations resolve", missing)
+
+	_G.__now = _G.__now + 2
+	tickAll()
+	NS.db.profile.xOffset = 0
+	NS.db.profile.yOffset = 0
+	NS.db.profile.xOffsetPersonal = 0
+	NS.db.profile.yOffsetPersonal = 0
+
+	-- Arc/sway/wave dispatch to the L/R variant matching the spawn direction.
+	for _, style in ipairs({ "arc", "sway", "wave" }) do
+		NS:DisplayText(nil, "111", 20, style, nil, false, "Riptide", "nameplate1", 1, 1, 1)
+		local fs = _G.__lastNumberFontString
+		local prefix = "nsct" .. style:sub(1, 1):upper() .. style:sub(2)
+		local expected = libAnimate:GetAnimationInfo(prefix .. (fs and fs.trajectoryDirection < 0 and "Left" or "Right"))
+		ok(fs and fs.usesLibAnimate and definitionOf(fs) == expected,
+			style .. " dispatch starts LibAnimate with the direction's variant")
+		_G.__now = _G.__now + 0.05
+		local ticked, tickErr = tickAll()
+		ok(ticked, style .. " ticks with LibAnimate without error", tickErr)
+	end
+
+	-- Crits run the scale-pop variant: critScaled set, legacy pow path skipped entirely.
+	_G.__now = _G.__now + 2
+	tickAll()
+	NS:DisplayText(nil, "999", 20, "verticalUp", nil, true, "Lava Burst", "nameplate1", 1, 1, 1)
+	local critFs = _G.__lastNumberFontString
+	ok(critFs and definitionOf(critFs) == libAnimate:GetAnimationInfo("nsctVerticalUpCrit"),
+		"crit verticalUp dispatches to the crit-pop variant")
+	ok(critFs and critFs.critScaled == true, "crit pop marks critScaled")
+	_G.__now = _G.__now + 0.5
+	tickAll()
+	ok(critFs and critFs._textHeight == nil, "crit pop never writes text height (legacy pow skipped)")
+	ok(critFs and critFs.pow == true, "legacy pow branch stays out of the critScaled lifetime")
+
+	-- Non-crits are unchanged: base variant, no critScaled.
+	NS:DisplayText(nil, "111", 20, "verticalUp", nil, false, "Riptide", "nameplate1", 1, 1, 1)
+	local plainFs = _G.__lastNumberFontString
+	ok(plainFs and definitionOf(plainFs) == libAnimate:GetAnimationInfo("nsctVerticalUp")
+		and plainFs.critScaled == nil, "non-crit verticalUp keeps the base variant with no critScaled")
+
+	-- Icon pop: scale-only twin runs on the pooled icon when invoked for a crit.
+	NS.db.profile.showIcon = true
+	NS:DisplayText(nil, "555", 20, "verticalUp", nil, true, "Lava Burst", "nameplate1", 1, 1, 1)
+	local iconFs = _G.__lastNumberFontString
+	if iconFs and iconFs.icon then
+		iconFs.icon:Show()
+		NS:ApplyCritPop(iconFs)
+		local iconState = libAnimate.activeAnimations[iconFs.icon]
+		ok(iconState ~= nil and iconState.definition == libAnimate:GetAnimationInfo("nsctCritPopScale"),
+			"crit pop animates the spell icon with the scale-only twin")
+	else
+		ok(false, "crit pop animates the spell icon with the scale-only twin (no icon pooled)")
+	end
+	NS.db.profile.showIcon = false
+
+	-- Fountain stays legacy by design (per-spawn variance cannot be bucketed flawlessly).
+	NS:DisplayText(nil, "111", 20, "fountain", nil, false, "Riptide", "nameplate1", 1, 1, 1)
+	local fountainFs = _G.__lastNumberFontString
+	ok(fountainFs and not fountainFs.usesLibAnimate, "fountain remains on the legacy trajectory")
+
+	-- Classic stagger: first spawn delay 0, the queued second spawn is pushed back.
+	_G.__now = _G.__now + 2
+	tickAll()
+	NS:DisplayText(nil, "111", 20, "classic", nil, false, "Riptide", "nameplate1", 1, 1, 1)
+	local firstClassic = _G.__lastNumberFontString
+	local firstState = libAnimate and firstClassic and libAnimate.activeAnimations[firstClassic]
+	eq(firstState and firstState.delay, 0, "classic first spawn has no stagger delay")
+	NS:DisplayText(nil, "222", 20, "classic", nil, false, "Riptide", "nameplate1", 1, 1, 1)
+	local secondClassic = _G.__lastNumberFontString
+	local secondState = libAnimate and secondClassic and libAnimate.activeAnimations[secondClassic]
+	ok(secondState and (secondState.delay or 0) > 0, "classic second spawn carries a stagger delay",
+		secondState and secondState.delay)
+
+	-- Zoom/bounce are selectable styles dispatching to their registrations.
+	ok(NS.animationValues ~= nil and NS.animationValues.zoom ~= nil and NS.animationValues.bounce ~= nil,
+		"zoom and bounce are exposed as selectable animation styles")
+	NS:DisplayText(nil, "111", 20, "zoom", nil, false, "Riptide", "nameplate1", 1, 1, 1)
+	local zoomFs = _G.__lastNumberFontString
+	ok(zoomFs and definitionOf(zoomFs) == libAnimate:GetAnimationInfo("nsctZoomIn"),
+		"zoom style dispatches to nsctZoomIn")
+	NS:DisplayText(nil, "111", 20, "bounce", nil, true, "Lava Burst", "nameplate1", 1, 1, 1)
+	local bounceFs = _G.__lastNumberFontString
+	ok(bounceFs and definitionOf(bounceFs) == libAnimate:GetAnimationInfo("nsctBounceInCrit")
+		and bounceFs.critScaled == true, "bounce crit dispatches to nsctBounceInCrit")
+
+	-- Shape leaves re-register live: arc sweep fraction tracks arcSweep/verticalDistance.
+	local arcControl
+	for _, control in ipairs(NS.settingsControls or {}) do
+		if control.path == "animations.arcSweep" then arcControl = control end
+	end
+	ok(arcControl ~= nil, "arc sweep leaf has a declared control")
+	if arcControl then
+		NS.db.profile.animations.verticalDistance = 75
+		arcControl.set(60)
+		local arcDef = libAnimate:GetAnimationInfo("nsctArcRight")
+		local endTx = arcDef and arcDef.keyframes[#arcDef.keyframes].translateX or nil
+		ok(endTx ~= nil and math.abs(endTx - 0.8) < 0.001,
+			"arc sweep 60 at travel 75 re-registers tx to 0.8", endTx)
+		arcControl.set(30)
+	end
+
+	-- Preview grid: spawns through Animate without pool or diagnostics pollution,
+	-- zeroes combat offsets, ends parked (never pooled), and never spawns hidden.
+	local settingsFrame = _G.NameplateSCTSettingsFrame
+	if settingsFrame and settingsFrame.SelectPage then settingsFrame:SelectPage("animations") end
+	local containers = NS.previewContainers or {}
+	ok(#containers >= 2, "preview grids exist on dashboard and animations pages", #containers)
+	local container = containers[1]
+	local function previewCell(style)
+		for _, cell in ipairs(container.previewCells or {}) do
+			if cell.style == style then return cell end
+		end
+		return nil
+	end
+	if container and container._scripts and container._scripts.OnUpdate then
+		_G.__now = _G.__now + 2
+		tickAll()
+		local pooledBefore, activeBefore = NS:GetPoolStats()
+		local drawnBefore, eventsBefore = NS.diagnostics.drawn or 0, NS.diagnostics.events or 0
+		NS.db.profile.xOffset = 50
+		NS.db.profile.yOffset = -30
+		local cell = previewCell("verticalUp")
+		ok(cell ~= nil, "preview grid has a verticalUp cell")
+		if cell then
+			cell.nextAt = -1
+			container._scripts.OnUpdate(container, 0.016)
+			local fs = cell.fontString
+			ok(fs.preview == true and libAnimate:IsAnimating(fs), "preview spawn animates through the real dispatch")
+			ok(fs._point ~= nil and fs._point[2] == 0 and fs._point[3] == 0,
+				"preview zeroes combat profile offsets despite xOffset=50/yOffset=-30")
+			eq(NS.diagnostics.drawn or 0, drawnBefore, "preview spawn does not touch the drawn counter")
+			eq(NS.diagnostics.events or 0, eventsBefore, "preview spawn does not touch the events counter")
+			_G.__now = _G.__now + 3
+			tickAll()
+			local pooledAfter, activeAfter = NS:GetPoolStats()
+			eq(pooledAfter, pooledBefore, "preview lifecycle never enters the combat pool")
+			eq(activeAfter, activeBefore, "preview lifecycle leaves no animating residue")
+		end
+
+		-- Legacy-path preview (fireworks) also spawns and parks cleanly.
+		local fireworksCell = previewCell("fireworks")
+		if fireworksCell then
+			fireworksCell.nextAt = -1
+			container._scripts.OnUpdate(container, 0.016)
+			local ffs = fireworksCell.fontString
+			ok(ffs.preview == true, "fireworks preview spawns on the legacy trajectory")
+			_G.__now = _G.__now + 3
+			tickAll()
+			local pooledFw = NS:GetPoolStats()
+			eq(pooledFw, pooledBefore, "fireworks preview never enters the combat pool either")
+		end
+
+		-- Hidden grid never spawns (the driver guard); shown again afterwards.
+		local arcCell = previewCell("arc")
+		if arcCell then
+			arcCell.nextAt = -1
+			container:Hide()
+			container._scripts.OnUpdate(container, 0.016)
+			ok(arcCell.fontString._shown == false, "preview loop does not spawn while hidden")
+			container:Show()
+		end
+		-- S-A: preview iterations skip target/dead/strata handling entirely, even with
+		-- modOffTargetStrata on (the worst case for stage strata writes).
+		local strataCell = previewCell("verticalUp")
+		if strataCell then
+			local strataCalls = {}
+			local stageFrame = strataCell.stage
+			local originalSetStrata = stageFrame.SetFrameStrata
+			stageFrame.SetFrameStrata = function(self, strata) strataCalls[#strataCalls + 1] = strata end
+			local previousModOffTarget = NS.db.profile.modOffTargetStrata
+			NS.db.profile.modOffTargetStrata = true
+			strataCell.nextAt = -1
+			container._scripts.OnUpdate(container, 0.016)
+			_G.__now = _G.__now + 0.1
+			tickAll()
+			eq(#strataCalls, 0, "preview iteration never writes stage strata (modOffTargetStrata on)")
+			local pfs = strataCell.fontString
+			ok(pfs.targetCheckedAt == nil and pfs.deadCheckedAt == nil,
+				"preview iteration never consults the unit caches")
+			NS.db.profile.modOffTargetStrata = previousModOffTarget
+			stageFrame.SetFrameStrata = originalSetStrata
+			_G.__now = _G.__now + 3
+			tickAll()
+		end
+
+		NS.db.profile.xOffset = 0
+		NS.db.profile.yOffset = 0
+	else
+		ok(false, "preview grid container with a loop driver exists")
+	end
+end)()
+
+
+--------------------------------------------------------------------------------
+-- Exactness pass: measured LibAnimate-vs-legacy error, crit pop scale, stagger
+-- ghost suppression, shadow sync, miss chain, drift/shake/jackpot (additive)
+--------------------------------------------------------------------------------
+
+;(function()
+	local libAnimate = NS.libAnimate
+	-- Reference formulas are Penner's shapes written directly: the harness LibStub
+	-- stub for LibEasing-1.0 is identity functions, unfit as a measurement reference.
+	local function penInQuad(p) return p * p end
+	local function penOutQuad(p) return 1 - (1 - p) ^ 2 end
+	local function penOutQuint(p) return 1 - (1 - p) ^ 5 end
+	local function penInExpo(p) return 2 ^ (10 * (p - 1)) end
+	local function tickDriver()
+		local d = libAnimate and libAnimate.driverFrame
+		local upd = d and d._scripts and d._scripts["OnUpdate"]
+		if upd then return pcall(upd, d) end
+		return true
+	end
+	local function flushAll()
+		_G.__now = _G.__now + 2
+		pcall(finalTick, NS.frame)
+		tickDriver()
+	end
+	local function definitionOf(fs)
+		local state = libAnimate and fs and libAnimate.activeAnimations[fs]
+		return state and state.definition or nil
+	end
+
+	ok(libAnimate ~= nil, "exactness: LibAnimate available for measurement")
+	flushAll()
+	NS.db.profile.animations.animationspeed = 1
+	NS.db.profile.xOffset = 0
+	NS.db.profile.yOffset = 0
+
+	-- Measured error vs legacy formulas at travels 20/75/200 (driver ticks only: the
+	-- LibAnimate driver positions these styles, AnimationOnUpdate does not).
+	local function alphaInExpoExpected(p) return math.max(0, 1 - penInExpo(p)) end
+	local function expected(style, dir, p, travel)
+		local ex, ey, ea = 0, penInQuad(p) * travel, alphaInExpoExpected(p)
+		if style == "arc" then
+			ex = dir * penOutQuint(p) * 30
+		elseif style == "sway" then
+			ex = dir * math.sin(p * math.pi) * 18
+		elseif style == "wave" then
+			ex = dir * math.sin(p * math.pi * 2.5) * 22 * (1 - p * 0.15)
+		elseif style == "classicnumbers" then
+			ey = penOutQuad(p) * travel
+			if p < 0.3 then ea = penOutQuint(p / 0.3) else ea = alphaInExpoExpected(p) end
+		end
+		return ex, ey, math.min(1, math.max(0, ea))
+	end
+	NS.db.profile.animations.arcSweep = 30
+	NS.db.profile.animations.swayWidth = 18
+	NS.db.profile.animations.waveWidth = 22
+	for _, style in ipairs({ "verticalUp", "arc", "sway", "wave", "classicnumbers" }) do
+		local maxPos, maxAlpha = 0, 0
+		for _, travel in ipairs({ 20, 75, 200 }) do
+			NS.db.profile.animations.verticalDistance = travel
+			-- Sliders re-register shape fractions on commit; mirror that here.
+			if NS.RefreshShapeAnimations then NS:RefreshShapeAnimations() end
+			flushAll()
+			local t0 = _G.__now
+			NS:DisplayText(nil, "100", 20, style, nil, false, "Riptide", "nameplate1", 1, 1, 1)
+			local fs = _G.__lastNumberFontString
+			local dir = fs and fs.trajectoryDirection or 1
+			for _, p in ipairs({ 0.13, 0.37, 0.62, 0.87 }) do
+				_G.__now = t0 + p
+				tickDriver()
+				local ex, ey, ea = expected(style, dir, p, travel)
+				if fs and fs._point then
+					local dx = math.abs((fs._point[2] or 0) - ex)
+					local dy = math.abs((fs._point[3] or 0) - ey)
+					if dx > maxPos then maxPos = dx end
+					if dy > maxPos then maxPos = dy end
+					local da = math.abs((fs._alpha or 0) - ea)
+					if da > maxAlpha then maxAlpha = da end
+				end
+			end
+		end
+		print(("MEASURED %s maxPos=%.3fpx maxAlpha=%.4f"):format(style, maxPos, maxAlpha))
+		ok(maxPos <= 0.1, style .. " sampled curve within 0.1px of legacy at all travels", maxPos)
+		ok(maxAlpha <= 0.005, style .. " sampled alpha within 0.005 of legacy", maxAlpha)
+	end
+	NS.db.profile.animations.verticalDistance = 75
+	if NS.RefreshShapeAnimations then NS:RefreshShapeAnimations() end
+
+	-- Crit pop scale vs normalized powSizing inside the pop window (settle exempt).
+	local function powNorm(elapsed)
+		local duration = 1 / 6
+		if elapsed < duration then
+			if elapsed / duration < 0.5 then
+				return 0.5 + 1.5 * penOutQuint(elapsed / (duration / 2))
+			end
+			return 2 - (elapsed / duration) ^ 5
+		end
+		return 1
+	end
+	flushAll()
+	local critT0 = _G.__now
+	NS:DisplayText(nil, "999", 20, "verticalUp", nil, true, "Lava Burst", "nameplate1", 1, 1, 1)
+	local critFs = _G.__lastNumberFontString
+	local maxScaleErr = 0
+	for _, p in ipairs({ 0.02, 0.05, 0.09, 0.12, 0.15 }) do
+		_G.__now = critT0 + p
+		tickDriver()
+		local err = math.abs((critFs and critFs._scale or 1) - powNorm(p))
+		if err > maxScaleErr then maxScaleErr = err end
+	end
+	print(("MEASURED critpop maxScaleErr=%.4f"):format(maxScaleErr))
+	ok(maxScaleErr <= 0.05, "crit pop scale tracks normalized powSizing in the pop window", maxScaleErr)
+
+	pcall(finalTick, NS.frame)
+	-- C3: crit shadow scale syncs from the FontString scale during the pop.
+	ok(critFs and critFs.shadow ~= nil and critFs.shadow._scale ~= nil
+		and math.abs((critFs.shadow._scale or 1) - (critFs._scale or 1)) < 0.001 and (critFs._scale or 1) > 1.1,
+		"crit shadow scale follows the pop scale")
+
+	-- C2: stagger ghost suppression — delayed classic spawn held at alpha 0 until its
+	-- delay elapses (driver does not reapply kf1 during delay; legacy loop holds 0).
+	flushAll()
+	NS:DisplayText(nil, "111", 20, "classic", nil, false, "Riptide", "nameplate1", 1, 1, 1)
+	NS:DisplayText(nil, "222", 20, "classic", nil, false, "Riptide", "nameplate1", 1, 1, 1)
+	local delayedFs = _G.__lastNumberFontString
+	pcall(finalTick, NS.frame)
+	ok(delayedFs and delayedFs.animDelay and delayedFs.animDelay > 0 and (delayedFs._alpha or 1) == 0,
+		"delayed classic spawn is held invisible during its stagger delay")
+	_G.__now = _G.__now + 0.06
+	tickDriver()
+	ok(delayedFs and (delayedFs._alpha or 0) > 0, "delayed classic spawn fades in after its delay")
+
+	-- Stage G: miss chain order entrance(Miss) -> headShake -> fadeOut, kind cleared.
+	-- Chain transitions defer one frame via C_Timer (pool-identity workaround, see core):
+	-- stub it as a queue the checks flush between stages.
+	local timerQueue = {}
+	local savedTimer = _G.C_Timer
+	_G.C_Timer = { After = function(_, fn) timerQueue[#timerQueue + 1] = fn end }
+	local function runTimers()
+		local pending = timerQueue
+		timerQueue = {}
+		for _, fn in ipairs(pending) do fn() end
+	end
+	flushAll()
+	local missT0 = _G.__now
+	NS:DisplayText(nil, "MISS", 20, "verticalUp", nil, true, nil, "nameplate1", 1, 1, 1, "miss")
+	local missFs = _G.__lastNumberFontString
+	ok(missFs and definitionOf(missFs) == libAnimate:GetAnimationInfo("nsctVerticalUpMiss"),
+		"miss on verticalUp dispatch selects the hold Miss variant")
+	ok(missFs and missFs.nsctKind == "miss" and missFs.critScaled == nil,
+		"miss kind is threaded without triggering the crit pop")
+	_G.__now = missT0 + 0.598
+	tickDriver()
+	local preTransitionY = missFs and missFs._point and missFs._point[3] or -999
+	_G.__now = missT0 + 0.61
+	tickDriver()
+	runTimers()
+	tickDriver()
+	local postTransitionY = missFs and missFs._point and missFs._point[3] or 999
+	local continuityDelta = math.abs(postTransitionY - preTransitionY)
+	print(("MEASURED miss continuity delta=%.3fpx pre=%.3f post=%.3f"):format(continuityDelta, preTransitionY, postTransitionY))
+	ok(continuityDelta <= 2, "miss chain anchor is continuous across entrance->shake", continuityDelta)
+	ok(missFs and definitionOf(missFs) == libAnimate:GetAnimationInfo("headShake"),
+		"miss chain advances to headShake at 60%")
+	_G.__now = missT0 + 0.77
+	tickDriver()
+	runTimers()
+	ok(missFs and definitionOf(missFs) == libAnimate:GetAnimationInfo("fadeOut"),
+		"miss chain advances to fadeOut at 75%")
+	_G.__now = missT0 + 1.1
+	tickDriver()
+	runTimers()
+	pcall(finalTick, NS.frame)
+	ok(missFs and not libAnimate:IsAnimating(missFs) and missFs.nsctKind == nil,
+		"miss chain completes within the lifetime and kind clears on recycle")
+	-- S3: a deferred transition firing after recycle/reuse drops silently (token guard).
+	flushAll()
+	local raceT0 = _G.__now
+	NS:DisplayText(nil, "MISS", 20, "verticalUp", nil, true, nil, "nameplate1", 1, 1, 1, "miss")
+	local raceFs = _G.__lastNumberFontString
+	_G.__now = raceT0 + 0.61
+	tickDriver()
+	_G.__now = raceT0 + 2
+	pcall(finalTick, NS.frame)
+	NS:DisplayText(nil, "100", 20, "verticalUp", nil, false, "Riptide", "nameplate1", 1, 1, 1)
+	local reusedFs = _G.__lastNumberFontString
+	runTimers()
+	ok(reusedFs ~= nil and definitionOf(reusedFs) == libAnimate:GetAnimationInfo("nsctVerticalUp"),
+		"stale deferred miss transition does not hijack a reused FontString")
+	ok(raceFs ~= nil and not libAnimate:IsAnimating(raceFs) or definitionOf(reusedFs) == libAnimate:GetAnimationInfo("nsctVerticalUp"),
+		"recycled miss FontString carries no zombie shake")
+
+	_G.C_Timer = savedTimer
+
+	-- Heal/normal dispatches unchanged; classic misses keep the single-run crit variant.
+	flushAll()
+	NS:DisplayText(nil, "100", 20, "verticalUp", nil, false, nil, "nameplate1", 0, 1, 0, "heal")
+	local healFs = _G.__lastNumberFontString
+	ok(healFs and definitionOf(healFs) == libAnimate:GetAnimationInfo("nsctVerticalUp"),
+		"heal dispatch keeps the base variant")
+	NS:DisplayText(nil, "MISS", 20, "classic", nil, true, nil, "nameplate1", 1, 1, 1, "miss")
+	local classicMissFs = _G.__lastNumberFontString
+	ok(classicMissFs and definitionOf(classicMissFs) == libAnimate:GetAnimationInfo("nsctClassicRiseCrit"),
+		"classic miss keeps single-run behaviour (no chain)")
+
+	-- Stage H: drift/shake/jackpot selectable and dispatching; preview grid covers them.
+	ok(NS.animationValues.drift ~= nil and NS.animationValues.shake ~= nil and NS.animationValues.jackpot ~= nil,
+		"drift, shake and jackpot are selectable styles")
+	flushAll()
+	NS:DisplayText(nil, "111", 20, "drift", nil, false, "Riptide", "nameplate1", 1, 1, 1)
+	local driftFs = _G.__lastNumberFontString
+	ok(driftFs and definitionOf(driftFs) == libAnimate:GetAnimationInfo("nsctDriftUp"),
+		"drift style dispatches to nsctDriftUp")
+	NS:DisplayText(nil, "111", 20, "shake", nil, false, "Riptide", "nameplate1", 1, 1, 1)
+	local shakeFs = _G.__lastNumberFontString
+	ok(shakeFs and definitionOf(shakeFs) == libAnimate:GetAnimationInfo("nsctShake"),
+		"shake style dispatches to nsctShake")
+	NS:DisplayText(nil, "111", 20, "jackpot", nil, true, "Lava Burst", "nameplate1", 1, 1, 1)
+	local jackpotFs = _G.__lastNumberFontString
+	ok(jackpotFs and definitionOf(jackpotFs) == libAnimate:GetAnimationInfo("nsctJackpotCrit")
+		and jackpotFs.critScaled == true, "jackpot crit dispatches to nsctJackpotCrit")
+	local containersNow = NS.previewContainers or {}
+	ok(containersNow[1] ~= nil and containersNow[1].previewCells ~= nil
+		and #containersNow[1].previewCells >= 16,
+		"preview grid includes the new styles (16 cells)", containersNow[1] and containersNow[1].previewCells and #containersNow[1].previewCells)
+
+	-- Lib-absent fallback: shake still moves sideways on the legacy trajectory.
+	local savedLib = NS.libAnimate
+	NS.libAnimate = nil
+	flushAll()
+	local fbT0 = _G.__now
+	NS:DisplayText(nil, "111", 20, "shake", nil, false, "Riptide", "nameplate1", 1, 1, 1)
+	local fbFs = _G.__lastNumberFontString
+	_G.__now = fbT0 + 0.2
+	local fbTicked, fbErr = pcall(finalTick, NS.frame)
+	NS.libAnimate = savedLib
+	ok(fbTicked and fbFs and not fbFs.usesLibAnimate and fbFs._point and math.abs(fbFs._point[2] or 0) > 0.5,
+		"shake legacy fallback moves sideways without LibAnimate", fbErr)
+end)()
 
 print(("\n%d checks, %d failed"):format(checks, failures))
 os.exit(failures == 0 and 0 or 1)
