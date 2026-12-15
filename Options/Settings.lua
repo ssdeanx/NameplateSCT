@@ -486,6 +486,7 @@ local DISPLAY_MODE_OPTIONS = {
 }
 
 local ATTRIBUTION_MODE_OPTIONS = {
+	{ value = "auto", text = tr("Auto (Balanced solo/5-man, Strict raid)"), rawText = "Auto (Balanced solo/5-man, Strict raid)" },
 	{ value = "strict", text = tr("Strict (your hits & heals only)"), rawText = "Strict (your hits & heals only)" },
 	{ value = "balanced", text = tr("Balanced (allow untargeted AoE)"), rawText = "Balanced (allow untargeted AoE)" },
 	{ value = "all", text = tr("Everything nearby (all sources)"), rawText = "Everything nearby (all sources)" },
@@ -653,8 +654,8 @@ local function buildPreviewGrid(content, y)
 	container:SetPoint("TOPLEFT", content, "TOPLEFT", 0, y)
 	if container.SetClipsChildren then container:SetClipsChildren(true) end
 
-	local columns = 3
-	local gap = 8
+	local columns = 4
+	local gap = 10
 	local cellWidth = math.floor((CONTENT_WIDTH - gap * (columns - 1)) / columns)
 	local cellHeight = 64
 	local labelByStyle = {}
@@ -684,7 +685,7 @@ local function buildPreviewGrid(content, y)
 		end
 
 		cells[#cells + 1] = {
-			style = style, stage = stage, fontString = fontString,
+			style = style, cell = cell, stage = stage, fontString = fontString,
 			nextAt = GetTime() + (index - 1) * 0.17, kindIndex = index - 1,
 		}
 		col = col + 1
@@ -755,6 +756,34 @@ local function buildDashboard(content)
 			return "fresh stamps are pinned to a different plate (" .. waitBreakdown(d) .. ")"
 		end
 		return "fresh stamps are for a different hand/type (" .. waitBreakdown(d) .. ")"
+	end
+
+	-- Short one-line form for a check row; the full sentence stays in the status strip.
+	local function shortWhiteVerdict(d, swingWindow)
+		if (d.events or 0) == 0 then
+			return tr("hit something")
+		end
+		if swingWindow and swingWindow <= 0.06 then
+			return tr("tight window probe is ON")
+		end
+		local noStamp, stale = d.waitNoStamp or 0, d.waitStale or 0
+		local wrongPlate, wrongKind = d.waitPlate or 0, d.waitKind or 0
+		if noStamp + stale + wrongPlate + wrongKind == 0 then
+			return tr("no waiting-for-swing drops")
+		end
+		if (d.swings or 0) == 0 then
+			return tr("PLAYER_SWING never fired")
+		end
+		if noStamp >= stale and noStamp >= wrongPlate and noStamp >= wrongKind then
+			return tr("no live swing stamp")
+		end
+		if stale >= wrongPlate and stale >= wrongKind then
+			return tr("stamp window expired")
+		end
+		if wrongPlate >= wrongKind then
+			return tr("stamp on another plate")
+		end
+		return tr("stamp for another hand/type")
 	end
 
 	-- KPI tiles -------------------------------------------------------------
@@ -836,18 +865,14 @@ local function buildDashboard(content)
 			diagCopyFrame:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
 			diagCopyFrame:SetFrameStrata("DIALOG")
 			W.Panel(diagCopyFrame, C.card, C.line)
-			W.Text(diagCopyFrame, tr("DIAGNOSTIC REPORT — Ctrl+C to copy, Esc to close"), 14, -12, 732,
+			W.Text(diagCopyFrame, tr("DIAGNOSTIC REPORT — Ctrl+C to copy, Esc to close"), 14, -12, 660,
 				"medium", 12, C.dim)
-			diagCopyBox = CreateFrame("EditBox", nil, diagCopyFrame)
-			diagCopyBox:SetSize(732, 360)
-			diagCopyBox:SetPoint("TOPLEFT", diagCopyFrame, "TOPLEFT", 14, -36)
-			diagCopyBox:SetMultiLine(true)
-			diagCopyBox:SetAutoFocus(false)
-			diagCopyBox:SetMaxLetters(65535)
-			W.SetFont(diagCopyBox, "regular", 12)
-			diagCopyBox:SetTextInsets(8, 8, 6, 6)
-			diagCopyBox:SetTextColor(C.text[1], C.text[2], C.text[3])
-			W.Panel(diagCopyBox, C.field, C.edge)
+			local close = W.CloseButton(diagCopyFrame, function()
+				if diagCopyBox then diagCopyBox:ClearFocus() end
+				diagCopyFrame:Hide()
+			end)
+			close:SetPoint("TOPRIGHT", diagCopyFrame, "TOPRIGHT", -10, -8)
+			diagCopyBox = W.MultiLineBox(diagCopyFrame, 14, -36, 732, 380, "regular", 12)
 			diagCopyBox:SetScript("OnEscapePressed", function(self)
 				self:ClearFocus()
 				diagCopyFrame:Hide()
@@ -1014,17 +1039,20 @@ local function buildDashboard(content)
 		},
 	}
 
+	local actionGap = 8
+	local actionWidth = math.floor((CONTENT_WIDTH - actionGap * (#actions - 1)) / #actions)
 	for index, action in ipairs(actions) do
-		local button = W.Button(content, action.label, 148, 30, action.onClick, action.style)
-		button:SetPoint("TOPLEFT", content, "TOPLEFT", (index - 1) * 156, y)
+		local button = W.Button(content, action.label, actionWidth, 30, action.onClick, action.style)
+		button:SetPoint("TOPLEFT", content, "TOPLEFT", (index - 1) * (actionWidth + actionGap), y)
 		button.tooltip = action.tooltip
 	end
 	y = y - 30 - 22
 
 	-- Diagnostics: checks on the left, counters on the right -----------------
 	y = section(content, y, "DIAGNOSTICS")
+	local cardTop = y
 
-	local cardHeight = 262
+	local cardHeight = 292
 	local checksWidth = 524
 
 	local checksCard = CreateFrame("Frame", nil, content)
@@ -1084,7 +1112,7 @@ local function buildDashboard(content)
 				local d = diagnostics()
 				local window = NS.SetSwingProbe and NS:SetSwingProbe() or 0
 				if (d.events or 0) > 0 then
-					return whiteVerdict(d, window)
+					return shortWhiteVerdict(d, window)
 				end
 				local dropLabel = NS.FormatDropReason and NS:FormatDropReason(d.lastDrop or "none") or tostring(d.lastDrop or "none")
 				return (tr("last drop: %s")):format(dropLabel)
@@ -1153,14 +1181,16 @@ local function buildDashboard(content)
 		},
 	}
 
+	local checkLabelWidth = 208
+	local checkStateWidth = checksWidth - 30 - checkLabelWidth - 14 - 12
 	local checkRows = {}
 	for index, check in ipairs(checks) do
-		local rowY = -34 - (index - 1) * 23
+		local rowY = -34 - (index - 1) * 26
 		local stateDot = checksCard:CreateTexture(nil, "ARTWORK")
 		stateDot:SetSize(7, 7)
 		stateDot:SetPoint("TOPLEFT", 16, rowY - 3)
-		W.Text(checksCard, check.label, 30, rowY, 300, "regular", 12, C.text)
-		local state = W.Text(checksCard, "", 0, rowY, checksWidth - 40, "medium", 11, C.dim)
+		W.Text(checksCard, check.label, 30, rowY, checkLabelWidth, "regular", 12, C.text)
+		local state = W.Text(checksCard, "", nil, 0, checkStateWidth, "medium", 11, C.dim)
 		state:SetPoint("TOPRIGHT", checksCard, "TOPRIGHT", -14, rowY)
 		state:SetJustifyH("RIGHT")
 		checkRows[#checkRows + 1] = { dot = stateDot, label = check.label, state = state, check = check }
@@ -1216,18 +1246,18 @@ local function buildDashboard(content)
 	for index, entry in ipairs(counters) do
 		local rowY = -34 - (index - 1) * 19
 		W.Text(countersCard, entry[1], 14, rowY, 150, "regular", 11, C.dim)
-		local value = W.Text(countersCard, "", 0, rowY, 100, "medium", 11, C.text)
+		local value = W.Text(countersCard, "", nil, 0, 100, "medium", 11, C.text)
 		value:SetPoint("TOPRIGHT", countersCard, "TOPRIGHT", -14, rowY)
 		value:SetJustifyH("RIGHT")
 		counterRows[#counterRows + 1] = { region = value, getter = entry[2] }
 	end
 
-	local lastDropText = W.Text(countersCard, "", 14, -34 - #counters * 19 - 4, countersCard:GetWidth() - 28,
+	local lastDropText = W.Text(countersCard, "", 14, -34 - #counters * 19 - 8, countersCard:GetWidth() - 28,
 		"regular", 11, C.muted)
-	local dropsText = W.Text(countersCard, "", 14, -34 - #counters * 19 - 20, countersCard:GetWidth() - 28,
+	local dropsText = W.Text(content, "", 0, cardTop - cardHeight - 8, CONTENT_WIDTH,
 		"regular", 11, C.muted)
 
-	y = y - cardHeight - 22
+	y = cardTop - cardHeight - 8 - 40
 
 	-- Shadow and quick settings, in two columns ------------------------------
 	local columnTop = y
@@ -1244,9 +1274,12 @@ local function buildDashboard(content)
 	leftY = slider(content, leftY, "Angle", "shadow.angle", 0, 360, 15,
 		function(value) return ("%d deg"):format(value) end, when("textShadow"))
 
+	-- Both section headers must start on the same line: section() skips its 26px gap
+	-- only for y >= 0, and the left column sits at a negative content y.
+	local columnHeaderOffset = 26
 	local rightColumn = CreateFrame("Frame", nil, content)
-	rightColumn:SetPoint("TOPLEFT", content, "TOPLEFT", columnWidth + 16, columnTop)
-	rightColumn:SetSize(columnWidth, 244)
+	rightColumn:SetPoint("TOPLEFT", content, "TOPLEFT", columnWidth + 16, columnTop - columnHeaderOffset)
+	rightColumn:SetSize(columnWidth, 202)
 
 	local rightY = section(rightColumn, 0, "QUICK SETTINGS")
 	rightY = toggle(rightColumn, rightY, "Addon enabled", "enabled", "Turns all numbers on or off",
@@ -1265,7 +1298,8 @@ local function buildDashboard(content)
 
 	ROW_WIDTH = CONTENT_WIDTH
 
-	y = math.min(leftY, columnTop + rightY - 22)
+	local rightBottom = columnTop - columnHeaderOffset + rightY
+	y = math.min(leftY, rightBottom - 22)
 
 	-- Animation quick controls: the same leaves the Animations page owns, duplicated here
 	-- (the shadow/quick-settings columns above already set the precedent) so movement can
@@ -1782,16 +1816,7 @@ local function buildFilters(content)
 	W.Text(content, tr("One spell name or ID per line. Use 'melee' for white swings and 'missed' for misses/avoidance."), 0, y, CONTENT_WIDTH, "regular", 12, C.muted)
 	y = y - 22
 
-	local box = CreateFrame("EditBox", nil, content)
-	box:SetSize(CONTENT_WIDTH - 8, 110)
-	box:SetPoint("TOPLEFT", content, "TOPLEFT", 0, y)
-	box:SetMultiLine(true)
-	box:SetAutoFocus(false)
-	box:SetMaxLetters(65535)
-	W.SetFont(box, "regular", 13)
-	box:SetTextInsets(8, 8, 6, 6)
-	box:SetTextColor(C.text[1], C.text[2], C.text[3])
-	W.Panel(box, C.field, C.edge)
+	local box = W.MultiLineBox(content, 0, y, CONTENT_WIDTH - 8, 110, "regular", 13)
 	box:SetText(GetPath("filter") or "")
 	box:SetScript("OnEditFocusLost", function(self)
 		NS:updateFilterTable(self:GetText() or "")
@@ -1825,16 +1850,7 @@ local function buildFilters(content)
 	W.Text(content, tr("One NPC ID per line (e.g. 23682)."), 0, y, CONTENT_WIDTH, "regular", 12, C.muted)
 	y = y - 22
 
-	local npcBox = CreateFrame("EditBox", nil, content)
-	npcBox:SetSize(CONTENT_WIDTH - 8, 80)
-	npcBox:SetPoint("TOPLEFT", content, "TOPLEFT", 0, y)
-	npcBox:SetMultiLine(true)
-	npcBox:SetAutoFocus(false)
-	npcBox:SetMaxLetters(65535)
-	W.SetFont(npcBox, "regular", 13)
-	npcBox:SetTextInsets(8, 8, 6, 6)
-	npcBox:SetTextColor(C.text[1], C.text[2], C.text[3])
-	W.Panel(npcBox, C.field, C.edge)
+	local npcBox = W.MultiLineBox(content, 0, y, CONTENT_WIDTH - 8, 80, "regular", 13)
 	npcBox:SetText(GetPath("npcFilter") or "")
 	npcBox:SetScript("OnEditFocusLost", function(self)
 		NS:updateNPCFilterTable(self:GetText() or "")
@@ -1951,64 +1967,43 @@ end
 
 local function buildWhatsNewPopup()
 	local release = {
-		version = "1.78",
-		headline = tr("Chinese support, smarter search and completed core translations"),
+		version = "1.79",
+		headline = tr("Classic damage defaults, off-target AoE, Forever spell data and dashboard polish"),
 		items = {
 			{
+				tag = tr("IMPROVED"),
+				title = tr("Classic damage animations"),
+				desc = tr("Damage numbers now default to the Classic straight-float preset; heals keep Vertical Up. Existing profiles with the old defaults move once, and custom picks stay as chosen."),
+			},
+			{
+				tag = tr("IMPROVED"),
+				title = tr("Off-target AoE restored"),
+				desc = tr("The Damage & heal filter now defaults to Auto: Balanced in solo and 5-man play so your off-target AoE shows, Strict in raids. Old Strict defaults move once and manual overrides stay."),
+			},
+			{
 				tag = tr("NEW"),
-				title = tr("Chinese translation & smarter search"),
-				desc = tr("The settings window is now fully translated in Simplified and Traditional Chinese, search finds settings by Chinese or English, and Russian and Korean get their core combat terms."),
+				title = tr("Forever spell data"),
+				desc = tr("Spell IDs and school masks now live in Data/Spells.lua, with the Forever client's full ranks and missing abilities (Wild Growth, Penance, Fire Nova, Riptide, Volley, Frost Nova and more). Verified against Classic Anniversary 2.5.6 APIs."),
+			},
+			{
+				tag = tr("IMPROVED"),
+				title = tr("Safer AoE attribution"),
+				desc = tr("AoE casts now check the hit's school and cap single-hit AoEs to one number per plate, so off-school and duplicate hits stop consuming your cast."),
 			},
 			{
 				tag = tr("FIXED"),
-				title = tr("White damage reliable again"),
-				desc = tr("Auto-attacks draw reliably on every client, including Forever. The swing check was hardened so white hits stop disappearing in groups and raids."),
-			},
-			{
-				tag = tr("NEW"),
-				title = tr("What's New popup"),
-				desc = tr("This window opens once per version with everything that changed. Turn it off with the switch below, or on the About page."),
-			},
-			{
-				tag = tr("NEW"),
-				title = tr("Dashboard regrouped"),
-				desc = tr("Clearer grouped section headers across the dashboard, plus animation quick controls so movement can be tuned without leaving the front page."),
+				title = tr("Backup page fixed"),
+				desc = tr("Long export, import and filter fields are clipped inside real scroll frames, so the Backup and Filters pages stay clickable."),
 			},
 			{
 				tag = tr("IMPROVED"),
-				title = tr("Progress-bar sliders"),
-				desc = tr("Sliders now fill as they move. Type a value directly, use the mouse wheel (Shift for bigger steps), right-click to reset, and look for the dot when a value differs from its default."),
+				title = tr("Dashboard alignment"),
+				desc = tr("Dashboard columns, check rows, counters, action buttons, footer status and the preview grid were realigned so nothing overlaps and long text stays readable."),
 			},
 			{
 				tag = tr("IMPROVED"),
-				title = tr("Travel distance options"),
-				desc = tr("New vertical and classic travel distance sliders on the Animations page and the dashboard control how far numbers rise."),
-			},
-			{
-				tag = tr("NEW"),
-				title = tr("Zoom, Bounce, Drift, Shake & Jackpot"),
-				desc = tr("Five more selectable animations: Zoom and Bounce pop in and settle, Drift fades in rising, Shake oscillates in place, and Jackpot pops from tiny to full size."),
-			},
-			{
-				tag = tr("NEW"),
-				title = tr("Live animation preview"),
-				desc = tr("The Dashboard and Animations page now loop every style live — normal hits, crits, heals and misses in rotation — so changes show instantly."),
-			},
-			{
-				tag = tr("IMPROVED"),
-				title = tr("Travel & shape settings"),
-				desc = tr("New per-style sliders: arc sweep, sway width, wave width, fireworks travel and rainfall fall, alongside the travel distances. Live, no reload."),
-			},
-			{
-				tag = tr("IMPROVED"),
-				title = tr("Arc, sway & wave rebuilt"),
-				desc = tr("Arc, sway and wave now run on the same keyframe engine as the vertical styles, crits pop with an overshoot (spell icons included), and misses shake and fade out in stages. Fountain and fireworks stay exactly as they were."),
-			},
-
-			{
-				tag = tr("NEW"),
-				title = tr("New logo"),
-				desc = tr("New NAMEPLATE SCT artwork in the dashboard header and the addon icon."),
+				title = tr("Lighter main file"),
+				desc = tr("Spell data and grouped constants moved out of the main chunk (196 to 133 top-level locals), keeping the addon safely under Lua 5.1's 200-local ceiling."),
 			},
 		},
 	}
@@ -2096,7 +2091,7 @@ local function buildWhatsNewPopup()
 	local content = viewport.content
 
 	W.Text(content, release.headline, 0, 0, CARD_WIDTH, "semibold", 16, C.bright)
-	W.Text(content, (tr("Version %s · 2026-12-14")):format(shownVersion), 0, -22, CARD_WIDTH,
+	W.Text(content, (tr("Version %s · 2026-12-15")):format(shownVersion), 0, -22, CARD_WIDTH,
 		"regular", 12, C.dim)
 
 	local cardY = -52
@@ -2138,7 +2133,7 @@ local function buildWhatsNewPopup()
 	footer:SetHeight(44)
 	W.Panel(footer, C.sidebar, nil)
 
-	local footerLabel = W.Text(footer, tr("Show on version updates"), 14, 0, 190, "regular", 13, C.text)
+	local footerLabel = W.Text(footer, tr("Show on version updates"), nil, 0, 190, "regular", 13, C.text)
 	footerLabel:SetPoint("LEFT", footer, "LEFT", 14, 0)
 
 	local autoSwitch = W.Switch(footer,
@@ -2312,17 +2307,7 @@ local function buildBackup(content)
 		0, y, ROW_WIDTH, "regular", 12, C.muted)
 	y = y - 22
 
-	local exportBox = CreateFrame("EditBox", nil, content)
-	exportBox:SetSize(ROW_WIDTH - 8, 150)
-	exportBox:SetPoint("TOPLEFT", content, "TOPLEFT", 0, y)
-	exportBox:SetMultiLine(true)
-	exportBox:SetAutoFocus(false)
-	exportBox:SetMaxLetters(65535)
-	W.SetFont(exportBox, "regular", 12)
-	exportBox:SetTextInsets(8, 8, 6, 6)
-	exportBox:SetTextColor(C.text[1], C.text[2], C.text[3])
-	W.Panel(exportBox, C.field, C.edge)
-	exportBox:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+	local exportBox = W.MultiLineBox(content, 0, y, ROW_WIDTH - 8, 150, "regular", 12)
 	y = y - 158
 
 	local generate = W.Button(content, tr("Generate"), 140, 28, function()
@@ -2346,17 +2331,7 @@ local function buildBackup(content)
 		0, y, ROW_WIDTH, "regular", 12, C.muted)
 	y = y - 22
 
-	local importBox = CreateFrame("EditBox", nil, content)
-	importBox:SetSize(ROW_WIDTH - 8, 150)
-	importBox:SetPoint("TOPLEFT", content, "TOPLEFT", 0, y)
-	importBox:SetMultiLine(true)
-	importBox:SetAutoFocus(false)
-	importBox:SetMaxLetters(65535)
-	W.SetFont(importBox, "regular", 12)
-	importBox:SetTextInsets(8, 8, 6, 6)
-	importBox:SetTextColor(C.text[1], C.text[2], C.text[3])
-	W.Panel(importBox, C.field, C.edge)
-	importBox:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+	local importBox = W.MultiLineBox(content, 0, y, ROW_WIDTH - 8, 150, "regular", 12)
 	y = y - 158
 
 	local armed = false
@@ -2720,11 +2695,11 @@ local function createFrame()
 		end
 	end
 
-	local hint = W.Text(sidebar, tr("/nsct  ·  ESC to close"), 14, 0, SIDEBAR_WIDTH - 28, "regular", 11, C.dim)
+	local hint = W.Text(sidebar, tr("/nsct  ·  ESC to close"), nil, 0, SIDEBAR_WIDTH - 28, "regular", 11, C.dim)
 	hint:SetPoint("BOTTOMLEFT", sidebar, "BOTTOMLEFT", 14, 28)
 
 	if version ~= "" then
-		local build = W.Text(sidebar, "v" .. version, 14, 0, SIDEBAR_WIDTH - 28, "regular", 11, C.disabledText)
+		local build = W.Text(sidebar, "v" .. version, nil, 0, SIDEBAR_WIDTH - 28, "regular", 11, C.disabledText)
 		build:SetPoint("BOTTOMLEFT", sidebar, "BOTTOMLEFT", 14, 12)
 	end
 
@@ -2765,16 +2740,18 @@ local function createFrame()
 	footerRule:SetPoint("TOPLEFT", footer, "TOPLEFT", 0, 0)
 	footerRule:SetPoint("TOPRIGHT", footer, "TOPRIGHT", 0, 0)
 
+	local footerInfoWidth = 260
+	local statusWidth = WINDOW_WIDTH - (SIDEBAR_WIDTH + PAD_LEFT) - (PAD_RIGHT + 18) - footerInfoWidth - 14
 	local statusFrame = CreateFrame("Frame", nil, footer)
-	statusFrame:SetSize(CONTENT_WIDTH, FOOTER_HEIGHT)
+	statusFrame:SetSize(statusWidth, FOOTER_HEIGHT)
 	statusFrame:SetPoint("LEFT", footer, "LEFT", SIDEBAR_WIDTH + PAD_LEFT - 1, 0)
 	created.statusFrame = statusFrame
 
-	created.statusText = W.Text(statusFrame, tr("Changes apply immediately."), nil, 0, CONTENT_WIDTH, "regular", 12, C.muted)
+	created.statusText = W.Text(statusFrame, tr("Changes apply immediately."), nil, 0, statusWidth, "regular", 12, C.muted)
 	created.statusText:SetPoint("LEFT", statusFrame, "LEFT", 0, 0)
 	created.statusText:SetJustifyV("MIDDLE")
 
-	local footerInfo = W.Text(footer, clientLabel() .. "  ·  " .. sourceLabel(), nil, 0, 260, "regular", 12, C.dim)
+	local footerInfo = W.Text(footer, clientLabel() .. "  ·  " .. sourceLabel(), nil, 0, footerInfoWidth, "regular", 12, C.dim)
 	footerInfo:SetPoint("RIGHT", footer, "RIGHT", -PAD_RIGHT - 18, 0)
 	footerInfo:SetJustifyH("RIGHT")
 

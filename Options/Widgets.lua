@@ -492,6 +492,25 @@ function W.OpenSelect(anchor, options, selected, onPick)
 	end
 
 	local width = math.max(180, (anchor and anchor:GetWidth()) or 180)
+	-- Measure with a real font string: byte length (#text) overestimates CJK labels ~3x
+	-- and truncates them at the cap. Fall back to a byte estimate only if measuring fails.
+	for _, option in ipairs(menuState.options) do
+		local text = option.text or tostring(option.value)
+		local measured
+		if menuRows and menuRows[1] and menuRows[1].label then
+			local label = menuRows[1].label
+			local ok, value = pcall(function()
+				label:SetText(text)
+				return label:GetStringWidth()
+			end)
+			if ok and type(value) == "number" and value > 0 then measured = value end
+		end
+		local estimated = measured
+			and (math.ceil(measured) + (option.swatch and 52 or 34))
+			or (math.ceil(#text * 7) + (option.swatch and 44 or 26))
+		if estimated > width then width = estimated end
+	end
+	if width > 360 then width = 360 end
 	menu:SetSize(width, visibleMenuRows() * MENU_ROW_HEIGHT + MENU_PAD * 2)
 	menu:ClearAllPoints()
 	if anchor then menu:SetPoint("TOPRIGHT", anchor, "BOTTOMRIGHT", 0, -4) end
@@ -653,7 +672,7 @@ function W.SliderRow(parent, y, label, minValue, maxValue, step, get, set, width
 	row:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, y)
 	rowHover(row)
 
-	local fs = W.Text(row, label, 0, 0, width - 150, "medium", 14, C.text)
+	local fs = W.Text(row, label, nil, 0, width - 150, "medium", 14, C.text)
 	fs:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 8)
 
 	local sliderWidth = width - 8
@@ -901,14 +920,16 @@ function W.SelectRow(parent, y, label, options, get, set, width, isEnabled)
 	row:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, y)
 	rowHover(row)
 
+	local buttonWidth = math.max(180, math.min(width - 150, math.max(math.floor(width * 0.52), 260)))
+	local labelWidth = math.max(80, width - buttonWidth - 12)
 	do
-		local labelText = W.Text(row, label, 0, 0, math.floor(width * 0.45), "medium", 14, C.text)
+		local labelText = W.Text(row, label, 0, 0, labelWidth, "medium", 14, C.text)
 		labelText:ClearAllPoints()
 		labelText:SetPoint("LEFT", row, "LEFT", 0, 0)
 	end
 
 	local button = CreateFrame("Button", nil, row)
-	button:SetSize(math.floor(width * 0.52), 30)
+	button:SetSize(buttonWidth, 30)
 	button:SetPoint("RIGHT", row, "RIGHT", 0, 0)
 	W.Panel(button, C.field, C.edge)
 
@@ -979,7 +1000,7 @@ function W.EditRow(parent, y, label, get, set, width, onCommit, isEnabled)
 	row:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, y)
 	rowHover(row)
 
-	local fs = W.Text(row, label, 0, 0, width, "medium", 14, C.text)
+	local fs = W.Text(row, label, nil, 0, width, "medium", 14, C.text)
 	fs:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 6)
 
 	local box = CreateFrame("EditBox", nil, row)
@@ -1027,6 +1048,61 @@ function W.EditRow(parent, y, label, get, set, width, onCommit, isEnabled)
 	box:Refresh()
 
 	return row, box
+end
+
+--------------------------------------------------------------------------------
+-- Multi-line text box
+--------------------------------------------------------------------------------
+-- A bare multi-line EditBox draws outside its own bounds and can swallow clicks meant
+-- for the page below. A native ScrollFrame clips the edit box to the box bounds, so long
+-- exported, imported or filtered blocks stay inside and the rest of the page remains
+-- clickable.
+
+---@param parent Frame
+---@param x number
+---@param y number
+---@param width number
+---@param height number
+---@param fontRole string?
+---@param fontSize number?
+---@return EditBox box
+function W.MultiLineBox(parent, x, y, width, height, fontRole, fontSize)
+	local scroll = CreateFrame("ScrollFrame", nil, parent)
+	scroll:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
+	scroll:SetSize(width, height)
+	scroll:EnableMouseWheel(true)
+	if scroll.SetClipsChildren then scroll:SetClipsChildren(true) end
+
+	local box = CreateFrame("EditBox", nil, scroll)
+	box:SetPoint("TOPLEFT", scroll, "TOPLEFT", 0, 0)
+	-- The scroll child must be at least as tall as its content or the ScrollFrame has
+	-- nothing to scroll (sizing it to the viewport was the old bug: range stayed 0).
+	-- Grow on text change and refresh the scroll range so long blocks remain reachable.
+	box:SetSize(width, height)
+	box:SetMultiLine(true)
+	box:SetAutoFocus(false)
+	box:SetMaxLetters(65535)
+	W.SetFont(box, fontRole or "regular", fontSize or 12)
+	box:SetTextInsets(8, 8, 6, 6)
+	box:SetTextColor(C.text[1], C.text[2], C.text[3])
+	W.Panel(box, C.field, C.edge)
+	box:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+	scroll:SetScrollChild(box)
+	box.scrollFrame = scroll
+
+	local function refreshScrollRange()
+		local text = box:GetText() or ""
+		local lines = 1
+		for _ in text:gmatch("\n") do lines = lines + 1 end
+		-- ~15px per 12px line (insets included); never shrink below the viewport.
+		local needed = math.max(height, lines * 15 + 12)
+		if box:GetHeight() ~= needed then box:SetHeight(needed) end
+		if scroll.UpdateScrollChildRect then scroll:UpdateScrollChildRect() end
+	end
+	box:SetScript("OnTextChanged", refreshScrollRange)
+	box.RefreshScrollRange = refreshScrollRange
+	refreshScrollRange()
+	return box
 end
 
 --------------------------------------------------------------------------------
