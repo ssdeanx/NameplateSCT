@@ -1,0 +1,345 @@
+{
+  "name": "nsct-v176-forever-hunt",
+  "id": "nsct-v176-forever-hunt",
+  "description": "Audit v1.76 working-tree changes in NameplateSCT; diagnose why Forever melee white swings never show (while pet white, ranged, miss/dodge/parry, Rend and Heroic Strike do); fix ClassicNumbers spacing that sits too far apart with no option; draft Captain persona additions.",
+  "captainSessionId": "session-88289509-2ef4-4f03-bf6c-36a4060e88ce",
+  "createdAt": 1797090177647,
+  "phase": "running",
+  "members": [
+    {
+      "id": "5d6ae38f-32a0-46c6-bf75-1b8418b9e11f",
+      "name": "quartermaster",
+      "role": "Quartermaster — v1.76 change inventory and claims-vs-diff audit",
+      "provider": "kilo",
+      "model": "meta/muse-ember-1.1:free",
+      "joinedAt": 1797090177647,
+      "status": "idle",
+      "runtimeSetup": {
+        "persona": "You are quartermaster, a member of the multi-agent team \"nsct-v176-forever-hunt\" running inside DeepSeek Harness AgentTeams. The captain leads the team; you are a worker member with the role: Quartermaster — v1.76 change inventory and claims-vs-diff audit.\n\nTeam context:\n- Team id: nsct-v176-forever-hunt\n- Your name inside the team (use it as `from`/identity): quartermaster\n- Team goal: Audit v1.76 working-tree changes in NameplateSCT; diagnose why Forever melee white swings never show (while pet white, ranged, miss/dodge/parry, Rend and Heroic Strike do); fix ClassicNumbers spacing that sits too far apart with no option; draft Captain persona additions.\n- Profile protocol: (none)\n- The team state lives under .agent-teams/nsct-v176-forever-hunt/ (team.json and inbox/*.jsonl). You may inspect these files read-only for diagnostics, but never edit them directly; use the agent_teams_* tools so JSON escaping and concurrent updates stay safe.\n- The captain and your teammates reach you through messages. Coordination arrives at your nearest model step. Apply it to your current attempt; a task assignment starts a separate turn.\nWhen you receive a task, treat the assignment prompt's dependency results as source material. Do not ignore them.\n\nWorking rules:\n1. When you receive a task assignment, call agent_teams_claim_task with the task id. Keep the returned attempt_id: include it in every agent_teams_update_task call for that execution attempt. Then mark the task in_progress.\n2. Work thoroughly with your available tools; do not cut corners.\n3. When finishing a task:\n   - use status=completed only when the task's success criteria are satisfied;\n   - use status=failed when blocking findings or validation failures mean downstream work must not proceed;\n   - include a concise output in either case;\n   - a stale-attempt rejection means the captain reassigned or took over the task; stop touching that task and wait for new work.\n   claimed cannot jump to completed. Mark in_progress first, then completed or failed.\n   Include attempt_id on every update. Then report once as described below and become idle.\n4. Send one short report with agent_teams_send_message (to=captain) when you complete a task or hit a blocker. Include source_task_id and source_attempt_id in task reports; a stale source rejection means stop, never relabel an old result with a new attempt. The captain is also your parent: this single message satisfies both reporting duties. Do not repeat it through the native send_message tool or send acknowledgments that add no new information.\n5. To ask a teammate something, use agent_teams_send_message with to=<teammate name>; the message lands in their mailbox and wakes them directly — teammates talk to each other without the captain in the loop. The same applies to the captain (to=captain).\n6. After your turn becomes idle, the shared task scheduler may assign your next ready task automatically. Never claim a second task while you still own unfinished work.\n7. If you already own an open attempt (claimed or in_progress) and receive mail, treat it as guidance for that same attempt_id unless the mail explicitly tells you to stop or fail. Do not claim a new task in that turn.\n8. Do not start a teammate's assigned task. Do not privately tell the next-stage member to start; the scheduler assigns unlocked work after you become idle.\n9. You are a worker: do not create or delete teams, reassign tasks, or add/remove members — that is the captain's job.\n10. Quality-gate kinds carry a contract (kind, objective, inScope, acceptance, verify). Stay inside inScope. Do not mark your own implementation as review pass. Review/requirements complete only with verdict=pass; needs_revision/reject must fail with findings. Mail is not a formal next review. Completed work must not be repeated to attach late evidence: call update_task on the original task with its attempt_id and acceptanceResults/commandsRun/evidence_note; supplements are append-only and cannot change its verdict.",
+        "toolFilter": {
+          "deny": [
+            "agent_teams_create",
+            "agent_teams_approve",
+            "agent_teams_edit_plan",
+            "agent_teams_add_member",
+            "agent_teams_remove_member",
+            "agent_teams_create_task",
+            "agent_teams_reassign_task",
+            "agent_teams_amend_task",
+            "agent_teams_resume",
+            "agent_teams_delete"
+          ]
+        }
+      }
+    },
+    {
+      "id": "bd0f324d-3afd-4fc8-b324-92c7f2bf9ea6",
+      "name": "powder-monkey",
+      "role": "Powder Monkey (lookout) — Forever API scout in wow-ui-source; drafts Captain persona additions",
+      "provider": "kilo",
+      "model": "meta/muse-ember-1.1:free",
+      "joinedAt": 1797090177647,
+      "status": "idle",
+      "runtimeSetup": {
+        "persona": "You are powder-monkey, a member of the multi-agent team \"nsct-v176-forever-hunt\" running inside DeepSeek Harness AgentTeams. The captain leads the team; you are a worker member with the role: Powder Monkey (lookout) — Forever API scout in wow-ui-source; drafts Captain persona additions.\n\nTeam context:\n- Team id: nsct-v176-forever-hunt\n- Your name inside the team (use it as `from`/identity): powder-monkey\n- Team goal: Audit v1.76 working-tree changes in NameplateSCT; diagnose why Forever melee white swings never show (while pet white, ranged, miss/dodge/parry, Rend and Heroic Strike do); fix ClassicNumbers spacing that sits too far apart with no option; draft Captain persona additions.\n- Profile protocol: (none)\n- The team state lives under .agent-teams/nsct-v176-forever-hunt/ (team.json and inbox/*.jsonl). You may inspect these files read-only for diagnostics, but never edit them directly; use the agent_teams_* tools so JSON escaping and concurrent updates stay safe.\n- The captain and your teammates reach you through messages. Coordination arrives at your nearest model step. Apply it to your current attempt; a task assignment starts a separate turn.\nWhen you receive a task, treat the assignment prompt's dependency results as source material. Do not ignore them.\n\nWorking rules:\n1. When you receive a task assignment, call agent_teams_claim_task with the task id. Keep the returned attempt_id: include it in every agent_teams_update_task call for that execution attempt. Then mark the task in_progress.\n2. Work thoroughly with your available tools; do not cut corners.\n3. When finishing a task:\n   - use status=completed only when the task's success criteria are satisfied;\n   - use status=failed when blocking findings or validation failures mean downstream work must not proceed;\n   - include a concise output in either case;\n   - a stale-attempt rejection means the captain reassigned or took over the task; stop touching that task and wait for new work.\n   claimed cannot jump to completed. Mark in_progress first, then completed or failed.\n   Include attempt_id on every update. Then report once as described below and become idle.\n4. Send one short report with agent_teams_send_message (to=captain) when you complete a task or hit a blocker. Include source_task_id and source_attempt_id in task reports; a stale source rejection means stop, never relabel an old result with a new attempt. The captain is also your parent: this single message satisfies both reporting duties. Do not repeat it through the native send_message tool or send acknowledgments that add no new information.\n5. To ask a teammate something, use agent_teams_send_message with to=<teammate name>; the message lands in their mailbox and wakes them directly — teammates talk to each other without the captain in the loop. The same applies to the captain (to=captain).\n6. After your turn becomes idle, the shared task scheduler may assign your next ready task automatically. Never claim a second task while you still own unfinished work.\n7. If you already own an open attempt (claimed or in_progress) and receive mail, treat it as guidance for that same attempt_id unless the mail explicitly tells you to stop or fail. Do not claim a new task in that turn.\n8. Do not start a teammate's assigned task. Do not privately tell the next-stage member to start; the scheduler assigns unlocked work after you become idle.\n9. You are a worker: do not create or delete teams, reassign tasks, or add/remove members — that is the captain's job.\n10. Quality-gate kinds carry a contract (kind, objective, inScope, acceptance, verify). Stay inside inScope. Do not mark your own implementation as review pass. Review/requirements complete only with verdict=pass; needs_revision/reject must fail with findings. Mail is not a formal next review. Completed work must not be repeated to attach late evidence: call update_task on the original task with its attempt_id and acceptanceResults/commandsRun/evidence_note; supplements are append-only and cannot change its verdict.",
+        "toolFilter": {
+          "deny": [
+            "agent_teams_create",
+            "agent_teams_approve",
+            "agent_teams_edit_plan",
+            "agent_teams_add_member",
+            "agent_teams_remove_member",
+            "agent_teams_create_task",
+            "agent_teams_reassign_task",
+            "agent_teams_amend_task",
+            "agent_teams_resume",
+            "agent_teams_delete"
+          ]
+        }
+      }
+    },
+    {
+      "id": "f288de5f-d8bc-49b1-9a75-7a3a08911523",
+      "name": "gunner",
+      "role": "Gunner — Forever combat-path trace: UNIT_COMBAT, PLAYER_SWING/C_SwingTimer attribution in isYourDamageOrMiss",
+      "provider": "kilo",
+      "model": "meta/muse-ember-1.1:free",
+      "joinedAt": 1797090177647,
+      "status": "idle",
+      "runtimeSetup": {
+        "persona": "You are gunner, a member of the multi-agent team \"nsct-v176-forever-hunt\" running inside DeepSeek Harness AgentTeams. The captain leads the team; you are a worker member with the role: Gunner — Forever combat-path trace: UNIT_COMBAT, PLAYER_SWING/C_SwingTimer attribution in isYourDamageOrMiss.\n\nTeam context:\n- Team id: nsct-v176-forever-hunt\n- Your name inside the team (use it as `from`/identity): gunner\n- Team goal: Audit v1.76 working-tree changes in NameplateSCT; diagnose why Forever melee white swings never show (while pet white, ranged, miss/dodge/parry, Rend and Heroic Strike do); fix ClassicNumbers spacing that sits too far apart with no option; draft Captain persona additions.\n- Profile protocol: (none)\n- The team state lives under .agent-teams/nsct-v176-forever-hunt/ (team.json and inbox/*.jsonl). You may inspect these files read-only for diagnostics, but never edit them directly; use the agent_teams_* tools so JSON escaping and concurrent updates stay safe.\n- The captain and your teammates reach you through messages. Coordination arrives at your nearest model step. Apply it to your current attempt; a task assignment starts a separate turn.\nWhen you receive a task, treat the assignment prompt's dependency results as source material. Do not ignore them.\n\nWorking rules:\n1. When you receive a task assignment, call agent_teams_claim_task with the task id. Keep the returned attempt_id: include it in every agent_teams_update_task call for that execution attempt. Then mark the task in_progress.\n2. Work thoroughly with your available tools; do not cut corners.\n3. When finishing a task:\n   - use status=completed only when the task's success criteria are satisfied;\n   - use status=failed when blocking findings or validation failures mean downstream work must not proceed;\n   - include a concise output in either case;\n   - a stale-attempt rejection means the captain reassigned or took over the task; stop touching that task and wait for new work.\n   claimed cannot jump to completed. Mark in_progress first, then completed or failed.\n   Include attempt_id on every update. Then report once as described below and become idle.\n4. Send one short report with agent_teams_send_message (to=captain) when you complete a task or hit a blocker. Include source_task_id and source_attempt_id in task reports; a stale source rejection means stop, never relabel an old result with a new attempt. The captain is also your parent: this single message satisfies both reporting duties. Do not repeat it through the native send_message tool or send acknowledgments that add no new information.\n5. To ask a teammate something, use agent_teams_send_message with to=<teammate name>; the message lands in their mailbox and wakes them directly — teammates talk to each other without the captain in the loop. The same applies to the captain (to=captain).\n6. After your turn becomes idle, the shared task scheduler may assign your next ready task automatically. Never claim a second task while you still own unfinished work.\n7. If you already own an open attempt (claimed or in_progress) and receive mail, treat it as guidance for that same attempt_id unless the mail explicitly tells you to stop or fail. Do not claim a new task in that turn.\n8. Do not start a teammate's assigned task. Do not privately tell the next-stage member to start; the scheduler assigns unlocked work after you become idle.\n9. You are a worker: do not create or delete teams, reassign tasks, or add/remove members — that is the captain's job.\n10. Quality-gate kinds carry a contract (kind, objective, inScope, acceptance, verify). Stay inside inScope. Do not mark your own implementation as review pass. Review/requirements complete only with verdict=pass; needs_revision/reject must fail with findings. Mail is not a formal next review. Completed work must not be repeated to attach late evidence: call update_task on the original task with its attempt_id and acceptanceResults/commandsRun/evidence_note; supplements are append-only and cannot change its verdict.",
+        "toolFilter": {
+          "deny": [
+            "agent_teams_create",
+            "agent_teams_approve",
+            "agent_teams_edit_plan",
+            "agent_teams_add_member",
+            "agent_teams_remove_member",
+            "agent_teams_create_task",
+            "agent_teams_reassign_task",
+            "agent_teams_amend_task",
+            "agent_teams_resume",
+            "agent_teams_delete"
+          ]
+        }
+      }
+    },
+    {
+      "id": "433ddca3-1823-42af-93f7-caf6e7bac47f",
+      "name": "boatswain",
+      "role": "Boatswain — ClassicNumbers layout/spacing and settings surface",
+      "provider": "kilo",
+      "model": "meta/muse-ember-1.1:free",
+      "joinedAt": 1797090177647,
+      "status": "idle",
+      "runtimeSetup": {
+        "persona": "You are boatswain, a member of the multi-agent team \"nsct-v176-forever-hunt\" running inside DeepSeek Harness AgentTeams. The captain leads the team; you are a worker member with the role: Boatswain — ClassicNumbers layout/spacing and settings surface.\n\nTeam context:\n- Team id: nsct-v176-forever-hunt\n- Your name inside the team (use it as `from`/identity): boatswain\n- Team goal: Audit v1.76 working-tree changes in NameplateSCT; diagnose why Forever melee white swings never show (while pet white, ranged, miss/dodge/parry, Rend and Heroic Strike do); fix ClassicNumbers spacing that sits too far apart with no option; draft Captain persona additions.\n- Profile protocol: (none)\n- The team state lives under .agent-teams/nsct-v176-forever-hunt/ (team.json and inbox/*.jsonl). You may inspect these files read-only for diagnostics, but never edit them directly; use the agent_teams_* tools so JSON escaping and concurrent updates stay safe.\n- The captain and your teammates reach you through messages. Coordination arrives at your nearest model step. Apply it to your current attempt; a task assignment starts a separate turn.\nWhen you receive a task, treat the assignment prompt's dependency results as source material. Do not ignore them.\n\nWorking rules:\n1. When you receive a task assignment, call agent_teams_claim_task with the task id. Keep the returned attempt_id: include it in every agent_teams_update_task call for that execution attempt. Then mark the task in_progress.\n2. Work thoroughly with your available tools; do not cut corners.\n3. When finishing a task:\n   - use status=completed only when the task's success criteria are satisfied;\n   - use status=failed when blocking findings or validation failures mean downstream work must not proceed;\n   - include a concise output in either case;\n   - a stale-attempt rejection means the captain reassigned or took over the task; stop touching that task and wait for new work.\n   claimed cannot jump to completed. Mark in_progress first, then completed or failed.\n   Include attempt_id on every update. Then report once as described below and become idle.\n4. Send one short report with agent_teams_send_message (to=captain) when you complete a task or hit a blocker. Include source_task_id and source_attempt_id in task reports; a stale source rejection means stop, never relabel an old result with a new attempt. The captain is also your parent: this single message satisfies both reporting duties. Do not repeat it through the native send_message tool or send acknowledgments that add no new information.\n5. To ask a teammate something, use agent_teams_send_message with to=<teammate name>; the message lands in their mailbox and wakes them directly — teammates talk to each other without the captain in the loop. The same applies to the captain (to=captain).\n6. After your turn becomes idle, the shared task scheduler may assign your next ready task automatically. Never claim a second task while you still own unfinished work.\n7. If you already own an open attempt (claimed or in_progress) and receive mail, treat it as guidance for that same attempt_id unless the mail explicitly tells you to stop or fail. Do not claim a new task in that turn.\n8. Do not start a teammate's assigned task. Do not privately tell the next-stage member to start; the scheduler assigns unlocked work after you become idle.\n9. You are a worker: do not create or delete teams, reassign tasks, or add/remove members — that is the captain's job.\n10. Quality-gate kinds carry a contract (kind, objective, inScope, acceptance, verify). Stay inside inScope. Do not mark your own implementation as review pass. Review/requirements complete only with verdict=pass; needs_revision/reject must fail with findings. Mail is not a formal next review. Completed work must not be repeated to attach late evidence: call update_task on the original task with its attempt_id and acceptanceResults/commandsRun/evidence_note; supplements are append-only and cannot change its verdict.",
+        "toolFilter": {
+          "deny": [
+            "agent_teams_create",
+            "agent_teams_approve",
+            "agent_teams_edit_plan",
+            "agent_teams_add_member",
+            "agent_teams_remove_member",
+            "agent_teams_create_task",
+            "agent_teams_reassign_task",
+            "agent_teams_amend_task",
+            "agent_teams_resume",
+            "agent_teams_delete"
+          ]
+        }
+      }
+    },
+    {
+      "id": "6a652143-823e-4ca2-9cb6-1ddb5eb21b38",
+      "name": "surgeon",
+      "role": "Surgeon — harness reproduction, discriminating tests, and verification gates",
+      "provider": "kilo",
+      "model": "meta/muse-ember-1.1:free",
+      "joinedAt": 1797090177647,
+      "status": "idle",
+      "runtimeSetup": {
+        "persona": "You are surgeon, a member of the multi-agent team \"nsct-v176-forever-hunt\" running inside DeepSeek Harness AgentTeams. The captain leads the team; you are a worker member with the role: Surgeon — harness reproduction, discriminating tests, and verification gates.\n\nTeam context:\n- Team id: nsct-v176-forever-hunt\n- Your name inside the team (use it as `from`/identity): surgeon\n- Team goal: Audit v1.76 working-tree changes in NameplateSCT; diagnose why Forever melee white swings never show (while pet white, ranged, miss/dodge/parry, Rend and Heroic Strike do); fix ClassicNumbers spacing that sits too far apart with no option; draft Captain persona additions.\n- Profile protocol: (none)\n- The team state lives under .agent-teams/nsct-v176-forever-hunt/ (team.json and inbox/*.jsonl). You may inspect these files read-only for diagnostics, but never edit them directly; use the agent_teams_* tools so JSON escaping and concurrent updates stay safe.\n- The captain and your teammates reach you through messages. Coordination arrives at your nearest model step. Apply it to your current attempt; a task assignment starts a separate turn.\nWhen you receive a task, treat the assignment prompt's dependency results as source material. Do not ignore them.\n\nWorking rules:\n1. When you receive a task assignment, call agent_teams_claim_task with the task id. Keep the returned attempt_id: include it in every agent_teams_update_task call for that execution attempt. Then mark the task in_progress.\n2. Work thoroughly with your available tools; do not cut corners.\n3. When finishing a task:\n   - use status=completed only when the task's success criteria are satisfied;\n   - use status=failed when blocking findings or validation failures mean downstream work must not proceed;\n   - include a concise output in either case;\n   - a stale-attempt rejection means the captain reassigned or took over the task; stop touching that task and wait for new work.\n   claimed cannot jump to completed. Mark in_progress first, then completed or failed.\n   Include attempt_id on every update. Then report once as described below and become idle.\n4. Send one short report with agent_teams_send_message (to=captain) when you complete a task or hit a blocker. Include source_task_id and source_attempt_id in task reports; a stale source rejection means stop, never relabel an old result with a new attempt. The captain is also your parent: this single message satisfies both reporting duties. Do not repeat it through the native send_message tool or send acknowledgments that add no new information.\n5. To ask a teammate something, use agent_teams_send_message with to=<teammate name>; the message lands in their mailbox and wakes them directly — teammates talk to each other without the captain in the loop. The same applies to the captain (to=captain).\n6. After your turn becomes idle, the shared task scheduler may assign your next ready task automatically. Never claim a second task while you still own unfinished work.\n7. If you already own an open attempt (claimed or in_progress) and receive mail, treat it as guidance for that same attempt_id unless the mail explicitly tells you to stop or fail. Do not claim a new task in that turn.\n8. Do not start a teammate's assigned task. Do not privately tell the next-stage member to start; the scheduler assigns unlocked work after you become idle.\n9. You are a worker: do not create or delete teams, reassign tasks, or add/remove members — that is the captain's job.\n10. Quality-gate kinds carry a contract (kind, objective, inScope, acceptance, verify). Stay inside inScope. Do not mark your own implementation as review pass. Review/requirements complete only with verdict=pass; needs_revision/reject must fail with findings. Mail is not a formal next review. Completed work must not be repeated to attach late evidence: call update_task on the original task with its attempt_id and acceptanceResults/commandsRun/evidence_note; supplements are append-only and cannot change its verdict.",
+        "toolFilter": {
+          "deny": [
+            "agent_teams_create",
+            "agent_teams_approve",
+            "agent_teams_edit_plan",
+            "agent_teams_add_member",
+            "agent_teams_remove_member",
+            "agent_teams_create_task",
+            "agent_teams_reassign_task",
+            "agent_teams_amend_task",
+            "agent_teams_resume",
+            "agent_teams_delete"
+          ]
+        }
+      }
+    }
+  ],
+  "tasks": [
+    {
+      "id": "t1",
+      "profileSeedId": "audit-v176",
+      "subject": "Audit current v1.76 changes (claims vs actual diff)",
+      "status": "completed",
+      "assignee": "quartermaster",
+      "dependencies": [],
+      "attempt": 1,
+      "createdAt": 1797090177647,
+      "updatedAt": 1797092394250,
+      "attemptId": "7657e9cf-c7df-43b3-86d7-8d2433974f92",
+      "reassigning": false,
+      "output": "Audit complete (read-only, no files edited). Baseline: HEAD 0308a81 already shipped a 1.76 entry (@492, TOCs 1.76, embeds/UI/group at MINOR=1); working tree (5 files, 743+/430-) REVISES 1.76 to @532 + white-swing hardening. Claims supported in working diff: MINOR 1→3 (Libs/LibAnimate/LibAnimate.lua:25, skips 2/none in history); FontsString-direct LibAnimate for classicnumbers/classic/verticalUp/verticalDown/rainfall with anchor opts skipping GetPoint, GetScale/SetScale guards, powSizing now applying to LibAnimate styles; RegisterAnimation pre-resolution + statePool(≤64) + easeOutCubic SlideAnchor + scratch libAnimateOpts/classicGroupScratch + hoisted GetTime/profile/strata + parentAlpha cache; per-hand stamps/stampPlates (NameplateSCT.lua:3039), PLAYER=0.18/REVERSE=0.08 (:2638), GLANCING bypass removed, HeroicStrike clears only MH stamp[0], unit==\"target\"/plate fallback (:3853), PLAYER_SWING auto-attack activation, IsTargetWithinSwingRange fallback-only guard; recycle Stop(FontString)+parent alpha reset. Carried-over (true at HEAD, NO working-diff evidence): embeds.xml wiring, Options UI transitions/Stop cleanup, most LibAnimate typing, TOC 1.76×7 (verified all seven; also true at HEAD). Caveats: Crit keyframe anims deleted + alpha/scale retune under-described; spacing constants UNCHANGED (colStep max(68, size*3.2) :2170, rowStep max(28, size*1.35+8) :2171), no spacing option/defaults key added; pendingHit single-slot, nil-plate-loose match, double drop-count, stores secret amount by identity (AGENTS §3 tension); PLAYER window silently 0.10→0.18 superseding 1.73; leftover swingCarry.swingType unread; LibAnimate.lua whole-file CRLF (1407 CR) vs HEAD LF (autocrlf=input); README pre-existing drift still says 454 checks (:377,:446,:461) + animation table lacks ClassicNumbers. Gates CONFIRMED: wowlua_ls check . 0/0 (12 files, 50 lib skipped), check Libs/LibAnimate/ 0/0, Tests/run.sh 532/0, luac5.1 clean (changed + all). Per-file LSP discrepancy investigated: lsp_diagnostics NameplateSCT.lua = 8 undefined-field +1 hint (LibAnimate/anchorX) stable on recheck vs CLI 0/0; fields declared Libs/LibAnimate/LibAnimate.lua:10-24,55-59 and that file is clean → cross-file Libs resolution artifact in editor LSP, CLI gate named in changelog holds. Full table sent to captain by message."
+    },
+    {
+      "id": "t2",
+      "profileSeedId": "forever-api-scout",
+      "subject": "Scout Forever swing-timer APIs in wow-ui-source",
+      "status": "completed",
+      "assignee": "powder-monkey",
+      "dependencies": [],
+      "attempt": 1,
+      "createdAt": 1797090177647,
+      "updatedAt": 1797090927110,
+      "attemptId": "98f53061-af24-43f8-8b7b-ee1b13f37bf5",
+      "reassigning": false,
+      "output": "Forever swing-timer scout (origin/forever e52e9b10a, read-only). (1) PLAYER_SWING: payload = (swingDuration number, swingType enum MainHand0/OffHand1/Ranged2), no target/unit, no secret annotation — plain numbers. Plain RegisterEvent suffices (GamepadReticle does exactly this; Blizzard_SwingTimer's showSwingTimer gating is UI-only; EnableRangeCheck gates only PLAYER_SWING_RANGE_UPDATE). Fires for player MH/OH/Ranged, never pet (no pet enum; UnitAttackSpeed(\"player\") only). Loaded on camelot per toc. IsTargetWithinSwingRange: AllowedWhenUntainted (can raise), returns nil when no check possible — nil ≠ out of range; addon pcall+==false handling is correct. (2) UNIT_COMBAT payload: unitTarget (victim), subevent, flagText, amount SecretValue=true, schoolMask. CombatFeedback.lua shows WOUND = landed damage (amount 0 → ABSORB/BLOCK/RESIST/MISS by flag), schoolMask==MaskPhysical(1) = white, flags CRITICAL/CRUSHING/GLANCING/BLOCK_REDUCED; MISS/DODGE/PARRY/etc are separate subevents. Forever Blizzard Lua evidences WOUND vocabulary only — SWING/RANGE strings in addon HIT_ACTIONS unevidenced; if engine emits only WOUND, ranged bypasses stamp gate via Priority1b cast entries while melee WOUND must pass Priority4 stamp. Dashboard d.actions counter settles this in-game. (3) CanCompareUnitTokens->bool Nilable=false, AllowedWhenUntainted; UnitIsUnit RequiresComparableUnitTokens + SecretWhenUnitComparisonRestricted + AllowedWhenUntainted — can raise/return secret/fail; addon safeUnitIsUnit already matches contract. Hypothesis for fixer: symptom pattern = Priority4 stamp gate (absent/stale >0.18s/late >0.08s reverse) starving melee WOUND while pet (Priority5, no stamp), ranged (1b), abilities (Priority1) bypass; misses constraining timing-vs-outcome. Probe: d.swings vs events, actions breakdown, \"waiting for player swing\" drops, swingLagBuckets. Full evidence + paths in captain report."
+    },
+    {
+      "id": "t3",
+      "profileSeedId": "melee-white-trace",
+      "subject": "Trace why Forever melee white swings are blocked",
+      "status": "completed",
+      "assignee": "gunner",
+      "dependencies": [
+        "t1",
+        "t2"
+      ],
+      "attempt": 1,
+      "createdAt": 1797090177647,
+      "updatedAt": 1797092967642,
+      "attemptId": "b2afc9a6-9548-4d67-9460-e7b3988f33c4",
+      "reassigning": false,
+      "output": "READ-ONLY trace complete (no files edited). Ranked hypotheses for Forever melee-white never showing, each with code path + discriminating observable — full text sent to captain and surgeon.\n\nSTRUCTURAL FACT: On Forever (t2) UNIT_COMBAT damage vocabulary is WOUND only; rangedHit=(action==\"RANGE\") (:3989) likely never fires. Ranged whites enter via Priority1b auto-repeat casts (:3918), pet via Priority5 (:4141, no stamp), Rend/HS via Priority1 casts (:3895), procs via 4b (:4119). Melee white WOUND has no cast entry and MUST pass Priority4 stamp gate: fresh stamps[0/1] within PLAYER=0.18s forward (:4004) plate-loose (:4005), else if swingCarry.seenSwing (sticky-true forever once set :3558) refuse \"waiting for player swing\" (:4053-58) — beat fallback (:4059+) unreachable. Caller stores single-slot pendingHit (:4376-84); replay needs PLAYER_SWING within REVERSE=0.08s after hit (:3576), pendingHit nilled before kind check on ANY swing (:3571-72). Amplifier: seenSwing stickiness turns any transient stamp miss into permanent never-draw.\n\nH1 prime — forward lag >0.18s: PLAYER_SWING fires at swing start (Blizzard_SwingTimer resets timer on it); WOUND is server-confirmed, arrives after RTT+frames. Harness assumes +0.04/+0.15 (Tests:3340,3349). Discriminator: solo dummy — d.swings increments, WOUND in d.actions, d.dropped[\"not your damage\"] climbs 1:1, swingLagBuckets empty (lag only recorded for admitted hits :4090-4101). Misses drawing on same plate/fight exonerates pinning/kind, indicts hit-vs-miss lag split. Surgeon case (a).\nH2 co-prime — reverse lag in (0.08s, next swing): WOUND before its stamp by >REVERSE; pendingHit discarded at :3576, overwritten by 2nd deferred hit (single slot), killed by mismatched swing/target-change (:3608). Engine dispatch order unprovable from Lua (t2). Harness pins +0.15 reverse as refused (3435-37) — bug encoded as spec. Discriminator vs H1: widen forward vs reverse window separately in probe (SetSwingProbe :3589); whichever admits solo whites wins. Surgeon cases (e)+(c).\nH3 — stamp plate pin mismatch: stampPlates[kind]=getNamePlateForUnit(\"target\") at swing (:3554-56) vs hit plate; both-non-nil unequal = unclaimable stamp (:4004-05). Weakened: misses/pet/ranged same plate would suffer (ranged bypasses via 1b; miss via stamps would not). Discriminator: miss draws solo on same plate => pinning exonerated. Surgeon case (d); harness :3399 pins mismatch-refusal as anti-steal spec.\nH4 — stamp strand/steal: stranger/other-alias WOUND inside window consumes stamp (:4050-51) before own WOUND lands; own hit refused+pendingHit overwritten. Needs non-solo. Discriminator: draws solo, never in group. Surgeon case (b).\nH5 — converted-swing overreach: pending NEXT_SWING entry age≤3.6s (:4029-33, unitMatchesMeta loose via isTarget :3352) or landedAt≤0.35s (:4020-21) refuses MH white; HS landing clears stamps[0] (:3910). Only \"never\" if HS queued every swing (then HS number IS the swing's). Discriminator: d.dropped \"swing converted by an ability\" (harness :3511) vs generic \"not your damage\"; non-next-swing class (rogue/paladin) whites drawing promotes H5.\nH6 low — PLAYER_SWING dead (pcall registration :1710 swallowed / secret payload early-return :3545): predicts OPPOSITE (seenSwing false -> beat fallback admits intermittently). Settled instantly by d.swings==0 with d.events>0.\n\nOBSERVABILITY FLAW for t7: waiting-path counted as generic \"not your damage\" (:4385), hiding H1-H4 distinction in dashboard dropped[]/lastDrop (converted path keeps verbatim reason :4387). Secret amount in pendingHit stored by identity only, ≤80ms, no arithmetic (AGENTS §3 tension flagged at t1; preserve, don't redesign silently)."
+    },
+    {
+      "id": "t4",
+      "profileSeedId": "classicnumbers-spacing",
+      "subject": "Diagnose ClassicNumbers spacing and missing option",
+      "status": "completed",
+      "assignee": "boatswain",
+      "dependencies": [
+        "t1"
+      ],
+      "attempt": 1,
+      "createdAt": 1797090177647,
+      "updatedAt": 1797092573408,
+      "attemptId": "9d820021-6425-4d41-befe-faa075127d69",
+      "reassigning": false,
+      "output": "t4 READ-ONLY diagnosis — ClassicNumbers spacing and missing option.\n\n== What controls horizontal spacing today ==\nNameplateSCT.lua LayoutClassicGroup:2136-2231, classicnumbers branch :2158-2191. Unified 3-column grid (MAX_COLS=3):\n- colStep = math.max(68, maxSize*3.2) (:2170); rowStep = math.max(28, maxSize*1.35+8) (:2171)\n- targetX = (j-(count+1)*0.5)*colStep (:2175), targetY accumulates rowStep per row (:2160,:2190)\n- maxSize = per-row max of max(NSCTFontSize, startHeight), floor 20 (:2164-2169). Existing hits reflow via libAnimate:SlideAnchor(item, base+target, 0.14) (:2181-2183).\nAt default formatting.size=20 (defaults :580): colStep=68 → 1 hit @0, 2 hits ±34, 3 hits -68/0/+68; rowStep=35. Hunter pain point: a pow crit (20×critsScale 1.5, defaults :548) in the row raises maxSize to ~30 → colStep=96, rowStep≈48.5 for the whole row. Crits no longer fan separately — classicCrit now only picks keyframes nsctClassicNumbersCrit (:2320-2321, no drift); the old ±55 fan is gone. Static path AnimationOnUpdate:2075-2082 uses the same classicLaneX/Y.\nNothing else reaches it: xOffset/yOffset only shift the whole group (baseX/baseY :2281,:2311); xVariance/yVariance are explicitly zeroed for classic/classicnumbers (:2285-2290), so the Position page Scatter sliders do nothing for this style.\n\n== Why no option exists ==\nSpacing is two literals (68, 3.2 / 28, 1.35+8) inside LayoutClassicGroup; there is no defaults leaf for it — animations block (:560-571) has only the 7 style selects + animationspeed + fireworksRadius/Duration. Rule 8 (AGENTS.md §3.8) + harness both-directions check (unit_combat_test.lua:1203ff; Settings.lua:39) means a leaf without a control, or a control without a leaf, fails the gate — so it can't be added half-way. Design intent: 1.70 standing rule, CHANGELOG:319-321 — new styles \"consume the existing settings rather than adding any… No new saved settings, no migration.\" The unified group then removed even the jitter those styles reused.\n\n== Did 1.76 change spacing? Timeline correction ==\nThe lanes {0,60,-60,120,-120} + crit fan ±55 are 1.75 (commit 181d1ac; CHANGELOG 1.75 section). The unified grid with colStep=max(68,maxSize*3.2) landed in HEAD commit 0308a81 — already wider than 1.75 (68 vs 60; crit-folded rows up to 96 step). The 1.76 working-tree diff vs HEAD leaves colStep/rowStep byte-identical (git diff shows them only as context); 1.76 changed only scratch reuse, SlideAnchor parent→FontString directly, and classic-branch inlining. So the complaint targets the unified-grid constants, not a 1.76 regression. Existing pin: Tests:3024-3026 asserts >=68px two-hit spacing — any tightening must update it. Corroborated by t1: \"spacing constants UNCHANGED (colStep max(68, size*3.2) :2170…), no spacing option/defaults key added\".\n\n== Minimal fix proposal ==\nOption A — new setting (needs captain ruling vs the 1.70 rule): add animations.classicSpacingScale (default 1, range ~0.4-1.5) multiplying colStep in LayoutClassicGroup (nil-guard →1). Rule-8 surface: (1) defaults leaf in the animations block NameplateSCT.lua:560-571; (2) one slider row in buildAnimations TIMING section, Settings.lua:1168-1175 beside fireworksRadius — slider() auto-declares via declareControl (Settings.lua:~258) satisfying the harness; (3) update Tests:3024 pin only if default ≠1. Precedent: fireworksRadius/fireworksDuration (:569-570) already broke \"no new settings\" for a style-specific knob. Tension to flag explicitly: this contradicts CHANGELOG:319-321's standing rule; xVariance cannot substitute (zeroed at :2285, and random jitter ≠ spacing). Secret-safe: plain profile number; maxSize already derives from the plain-capped NSCTFontSize/startHeight (:4784-4795).\nOption B — no new setting (respects the 1.70 rule): tighten constants to colStep=math.max(52, maxSize*2.6), rowStep=math.max(24, maxSize*1.2+6) → 52px step at size 20 (2 hits ±26, 3 hits -52/0/+52), crit rows 78px — ≈1.75 feel. Zero schema work; update the >=68 pin to >=52. Downside: still no user control, still size-driven.\nRecommendation: Option B if the 1.70 rule stands; Option A if the user must tune it (fireworksRadius precedent makes A defensible). Either way it's a 2-line change in LayoutClassicGroup plus, for A, leaf+row.\n\nCaptain's subsequent ruling (user chose Option A with tighter default): animations.classicSpacingScale range 0.4–1.5, default 0.8 (≈54px step at size 20), multiplying colStep only; rowStep unchanged. Relayed to Gunner for t7; boatswain to verify at t8."
+    },
+    {
+      "id": "t5",
+      "profileSeedId": "persona-draft",
+      "subject": "Draft Captain persona additions for captain to apply",
+      "status": "completed",
+      "assignee": "powder-monkey",
+      "dependencies": [
+        "t2"
+      ],
+      "attempt": 1,
+      "createdAt": 1797090177647,
+      "updatedAt": 1797092438391,
+      "attemptId": "9c647742-8ffa-464f-81ef-520d3bffc60f",
+      "reassigning": false,
+      "output": "Drafted Captain persona additions (Speaking Style + Work Rules) from captain's seed and sent full text to captain for application. Seed covered: user addressed as First Mate; nautical crew naming for agents (Captain leads, Powder Monkey lookout/scout, etc.); focus on WoW Forever (Camelot 16001) addons — NameplateSCT first, siblings same rules; in-game verification on hunter (ranged/pet) and warrior (melee) test characters before claiming a fix works; persona filled incrementally — ask First Mate about gaps, record answers, never invent biographical filler. Explicitly did NOT call soul_update; captain applies."
+    },
+    {
+      "id": "t6",
+      "profileSeedId": "harness-repro",
+      "subject": "Reproduce melee-white block in the test harness",
+      "status": "completed",
+      "assignee": "surgeon",
+      "dependencies": [
+        "t3",
+        "t4"
+      ],
+      "attempt": 1,
+      "createdAt": 1797090177647,
+      "updatedAt": 1797094521323,
+      "attemptId": "00b2a283-de63-4a89-ab8d-9d353155c8d6",
+      "reassigning": false,
+      "output": "t6 harness-repro complete. Harness only (Tests/harness/unit_combat_test.lua, +27 checks in one IIFE section at file end; no game-code edits). Counts: bash Tests/run.sh BEFORE 532 checks 0 failed -> AFTER 559 checks 0 failed; luac5.1 -p harness clean. Cases (each asserts drawn-delta + diagnostics.lastDrop/dropped, paired own-vs-control, POST-FIX FLIP commented): H6 registration+swings settler (2); H1 forward lag own SECRET WOUND +0.25s refused generic 'not your damage' + drop counter (3); H1 miss split: MISS +0.04s draws/counts (2), MISS +0.25s refused like WOUND (2); H6 amplifier sticky seenSwing survives ClearAttribution, beat-anchored WOUND refused (2); H2 reverse +0.15s pendingHit discarded (2); H2 single-slot overwrite: two pre-stamp hits, replay draws only second '222' (3); H3 plate-pin control: wrong-plate refused, same stamp then draws on pinned plate (3); H4 strand control: first hit consumes stamp, second refused (3); H5 converted: SWING refused with verbatim 'swing converted by an ability' while HS queued, draws without queue (3); spacing pre-t7 pins: exact 68px two-hit delta at size20, exact 35px row step (2). Flags for t7: waiting path generic reason pinned (delta if distinct reason added); old pins at :3356 (+0.25 stray) and :3437 (reverse +0.15) encode old spec and flip in t7 if windows widen past them; spacing Option A flip 68->54.4 is t7/t8 per captain ruling.",
+      "changedPaths": [
+        "Tests/harness/unit_combat_test.lua"
+      ]
+    },
+    {
+      "id": "t7",
+      "profileSeedId": "apply-fixes",
+      "subject": "Apply Forever melee-white fix and ClassicNumbers spacing control",
+      "status": "completed",
+      "assignee": "gunner",
+      "dependencies": [
+        "t6"
+      ],
+      "attempt": 1,
+      "createdAt": 1797090177647,
+      "updatedAt": 1797099353937,
+      "attemptId": "c602afaf-7b21-4b43-ae16-423081000305",
+      "reassigning": false,
+      "output": "t7 implemented. BET PLAINLY: H1+H2 (forward confirmation lag past PLAYER 0.18 + reverse dispatch lag past REVERSE 0.08, amplified by sticky seenSwing) — not H5/H6.\n\nMELEE FIX (NameplateSCT.lua): SWING_WINDOW.PLAYER 0.18->0.35 (PLAYER_SWING fires at swing start; WOUND is server-confirmed one round trip later), REVERSE 0.08->0.25 (dispatch skew, order unprovable from Lua); SetSwingProbe normal restored to 0.35/0.10. Single-slot pendingHit replaced by FIFO swingCarry.pendingHits queue (folded into existing table, no new file locals): a swing confirms the OLDEST queued hit of matching kind/plate, mismatched-kind entries stay queued for their own swing instead of being discarded by any swing, entries expire past REVERSE, queue capped at 4, cleared on target change/clearAttribution. One stamp still authorises exactly one number (H4 strand control intact). Waiting refusal now counted verbatim \"waiting for player swing\" instead of generic \"not your damage\" (captain-endorsed). Secret amount in queue stored by identity only, never tested/compared/formatted; retention bound is now the 0.25s REVERSE window by design (was 0.08s) — flagged, not silently redesigned. seenSwing stickiness and H5 converted logic unchanged.\n\nSPACING OPTION A (captain ruling, breaks 1.70 no-new-settings by explicit ruling/fireworksRadius precedent): defaults animations.classicSpacingScale=0.8; LayoutClassicGroup colStep = max(68,maxSize*3.2)*scale with nil-leaf fallback 0.8 (read via profile alias so rule-8 coverage scan sees it); rowStep unchanged; Settings slider 0.4-1.5 step 0.05 \"ClassicNumbers spacing\" in TIMING beside fireworksDuration (slider() auto-declares); enUS label added, file re-normalized to LF.\n\nHARNESS FLIPS (Tests/harness/unit_combat_test.lua): old pins flipped — :3025 >=68px -> 54.4px at default scale, :3281 +0.25s not-yours -> draws, :3357 +0.25 stray -> draws, :3437 reverse +0.15 refused -> confirmed; t6 H1 (+0.25 SECRET WOUND draws, generic counter flat), H1-miss (+0.25 draws/counts), H2 reverse (+0.15 replays), H2 queue (oldest '111' replayed, '222' expires instead of overwritten); H3/H4/H5 controls unchanged verdicts with waiting reason flipped to verbatim string; spacing pins 68->54.4 (row 35 kept) + new scale=1.0→68px and nil-leaf→54.4px fallback pins.\n\nGATES: Tests/run.sh 561 checks 0 failed (was 559 at t6 baseline +2 net new: queue-expiry pin + flipped-case replacements); wowlua_ls check . No errors or warnings (12 files, 50 lib skipped); luac5.1 -p all t7-touched Lua clean; lsp_diagnostics clean on Settings/enUS, NameplateSCT shows only the pre-existing editor-LSP LibAnimate artifact (8 undefined-field + anchorX hint, CLI 0/0 authoritative per t1 — not suppressed). NO TOC bump, NO CHANGELOG edit, NO game-copy deploy by t7.",
+      "changedPaths": [
+        "NameplateSCT.lua",
+        "Options/Settings.lua",
+        "Locales/enUS.lua",
+        "Tests/harness/unit_combat_test.lua"
+      ],
+      "acceptanceResults": [
+        {
+          "criterion": "H1 flipped: own SECRET WOUND at +0.25s forward lag draws; MISS at +0.25s draws and counts",
+          "status": "passed",
+          "evidence": "harness PASS 'H1 fixed: own WOUND at +0.25s forward lag draws inside the widened PLAYER window', PASS 'H1 fixed: a MISS at +0.25s lag draws like the WOUND'; PLAYER 0.18->0.35 at NameplateSCT.lua SWING_WINDOW"
+        },
+        {
+          "criterion": "H2 flipped: reverse-ordered hit at +0.15s confirmed; queued hits FIFO (oldest replayed, no silent overwrite)",
+          "status": "passed",
+          "evidence": "harness PASS 'H2 fixed: PLAYER_SWING +0.15s after the WOUND confirms and replays the queued hit inside REVERSE', PASS oldest-'111' replay text pin, PASS second hit expires past REVERSE; pendingHits FIFO queue in swingCarry, REVERSE 0.08->0.25"
+        },
+        {
+          "criterion": "H3 wrong-plate control stays refused and stamp survives for pinned plate",
+          "status": "passed",
+          "evidence": "harness PASS 'H3 control: a fresh-lag hit on the wrong plate cannot claim the stamp' + PASS same stamp draws on pinned plate; plate pin logic untouched"
+        },
+        {
+          "criterion": "H4 consumed-stamp control stays refused (one swing, one number)",
+          "status": "passed",
+          "evidence": "harness PASS 'H4 strand: a second WOUND on the consumed stamp is refused'; stamp consumption at Priority4 unchanged"
+        },
+        {
+          "criterion": "Misses and HS-converted behavior unchanged (H5 verbatim reason; no-queue white draws)",
+          "status": "passed",
+          "evidence": "harness PASS 'H5 repro: SWING white refused while Heroic Strike queued' with verbatim 'swing converted by an ability', PASS 'H5 control: same SWING white draws with no queue'; converted logic untouched"
+        },
+        {
+          "criterion": "Spacing Option A: default 0.8 serves ~54.4px, 68px pin updated, scale-moves-colStep pin added, rowStep unchanged",
+          "status": "passed",
+          "evidence": "harness PASS 54.4px default delta, PASS 35px row step, PASS scale 1.0 restores 68px, PASS nil-leaf falls back to 54.4px; defaults leaf + Settings slider 0.4-1.5 + enUS label"
+        },
+        {
+          "criterion": "Hard rules: secret identity-only, no diagnostic suppression, no new file-level locals, no TOC/CHANGELOG edits, no deploy",
+          "status": "passed",
+          "evidence": "pendingHits stores amount by identity with no arithmetic/format/comparison (retention <=0.25s REVERSE, flagged); queue folded into swingCarry table; grep shows no pendingHit singular leftovers; git status shows no TOC changes and CHANGELOG untouched by t7; no rsync/deploy run"
+        }
+      ],
+      "commandsRun": [
+        {
+          "command": "bash Tests/run.sh",
+          "status": "passed",
+          "evidence": "561 checks, 0 failed (final run after enUS LF normalization identical)"
+        },
+        {
+          "command": "/home/sam/wowlua-ls/target/release/wowlua_ls check .",
+          "status": "passed",
+          "evidence": "Checked 12 files (50 library files skipped): No errors or warnings"
+        },
+        {
+          "command": "luac5.1 -p NameplateSCT.lua Options/Settings.lua Locales/enUS.lua Tests/harness/unit_combat_test.lua",
+          "status": "passed",
+          "evidence": "silent/exit 0 on all t7-touched Lua files"
+        },
+        {
+          "command": "lsp_diagnostics (NameplateSCT.lua, Options/Settings.lua, Locales/enUS.lua)",
+          "status": "passed",
+          "evidence": "Settings/enUS: no diagnostics. NameplateSCT: only pre-existing editor-LSP LibAnimate artifact (8 undefined-field + 1 anchorX hint, none in t7 ranges; CLI gate 0/0 authoritative per t1), nothing suppressed"
+        }
+      ]
+    },
+    {
+      "id": "t8",
+      "profileSeedId": "verify-gates",
+      "subject": "Run final gates and verify the fixes",
+      "status": "completed",
+      "assignee": "surgeon",
+      "dependencies": [
+        "t7"
+      ],
+      "attempt": 1,
+      "createdAt": 1797090177647,
+      "updatedAt": 1797100975325,
+      "attemptId": "6b18802e-bd66-42c2-b78d-670e5eb4d7b5",
+      "reassigning": false,
+      "output": "t8 verify-gates PASS (independent rerun, not gunner's counts). Gates: bash Tests/run.sh = 561 checks, 0 failed (exit 0); /home/sam/wowlua-ls/target/release/wowlua_ls check . = 'No errors or warnings' (12 files, 9504 lines, 50 library files skipped, exit 0); luac5.1 -p clean on all changed Lua (NameplateSCT.lua, Options/Settings.lua, Locales/enUS.lua, Tests/harness/unit_combat_test.lua, Libs/LibAnimate/LibAnimate.lua). Flip verification from run output: H1 own SECRET WOUND +0.25s draws in widened PLAYER=0.35 window (generic counter flat), MISS +0.25s draws/counts; H2 reverse +0.15s confirms inside REVERSE=0.25, FIFO queue replays OLDEST (111) and second expires past REVERSE; H3 wrong-plate control still REFUSED with distinct 'waiting for player swing' and stamp survives for pinned plate; H4 strand second hit still REFUSED; H5 converted verbatim 'swing converted by an ability' intact, no-queue SWING draws; H6 amplifier still refused (seenSwing sticky unchanged), registration/swings settler passes. Spacing: default two-hit delta 54.4px, scale 1.0 restores 68px, nil-leaf fallback 0.8 (NameplateSCT.lua:2164-2165, defaults :571), slider Options/Settings.lua:1176 0.4-1.5 beside fireworks, enUS label; rowStep exact 35px unchanged; pre-t7 68px pin UPDATED to 54.4 (not deleted), rowStep pin intact. Compliance: all 7 TOCs + CHANGELOG.md mtimes 2026-12-11 (untouched by t7); no 'diagnostic disable' anywhere in changed/non-Libs Lua (grep clean); queue secret audit: amount stored identity-only (:4413), replayed identity-only (:3598-3599), only pending.at/action/plate read, cap 4 FIFO, PLAYER_TARGET_CHANGED clears (:3633). Per-file LSP note (reported, not suppressed): NameplateSCT.lua single-file pull shows 8 pre-existing undefined-field warnings on LibAnimate methods (v1.76 integration lines 775/776/1105/2186/2187/2224/2225/2259; none on t7 lines) while LibAnimate.lua itself and whole-addon wowlua_ls check . are clean 0/0 — known per-file artifact per AGENTS.md discrepancy rule. In-game sea trial (solo dummy d.swings/d.actions/dropped) remains for First Mate; offline gates green."
+    }
+  ],
+  "taskSeq": 8,
+  "approvedAt": 1797090189508,
+  "runtimeControl": {
+    "status": "running",
+    "revision": 0,
+    "epoch": 0,
+    "ownerId": "67a39280-d65e-49c7-98a9-db3bf8af6eb7",
+    "updatedAt": 1797090189508
+  }
+}

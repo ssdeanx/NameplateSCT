@@ -52,6 +52,18 @@ local function NewRegion(kind)
 	region.SetShadowColor = function() end
 	-- tests can force a secret measurement (GetStringHeight is SecretWhenAnchoringSecret)
 	region.GetStringHeight = function() return _G.__stringHeight or 12 end
+	-- Measured label width for the OpenSelect sizing path: ~7px per Latin glyph, one
+	-- full-width cell per CJK run (bytes >= 0x80 count once per 3-byte character).
+	region.GetStringWidth = function(self)
+		local text = self._text or ""
+		local width = 0
+		for i = 1, #text do
+			local byte = text:byte(i)
+			if byte < 0x80 then width = width + 7
+			elseif byte >= 0xE0 then width = width + 13 end
+		end
+		return width
+	end
 	region.SetPoint = function(self, ...)
 		local a = { ... }
 		self._point = { a[1], a[4], a[5] }
@@ -117,6 +129,8 @@ local function NewRegion(kind)
 	region.GetValue = function(self) return self._value or 0 end
 	region.SetHorizontalScroll = function() end
 	region.SetVerticalScroll = function() end
+	region.SetScrollChild = function(self, child) self._scrollChild = child end
+	region.GetScrollChild = function(self) return self._scrollChild end
 	region.CreateTexture = function() return NewRegion("texture") end
 	region.CreateFontString = function(self)
 		local fs = NewRegion("fontstring")
@@ -196,6 +210,9 @@ C_Spell = {
 		_G.__spellTextureArg = spell
 		return nil
 	end,
+	GetSpellName = function(id)
+		return _G.__spellNames and _G.__spellNames[id] or nil
+	end,
 	IsSpellHelpful = function(id) return helpfulSpells[id] == true end,
 	IsSpellHarmful = function(id) return harmfulSpells[id] == true end,
 	IsCurrentSpell = function(id) return _G.__currentSpells and _G.__currentSpells[id] == true or false end,
@@ -261,6 +278,19 @@ SCHOOL_MASK_FROST = 0x10
 SCHOOL_MASK_SHADOW = 0x20
 SCHOOL_MASK_ARCANE = 0x40
 
+bit = bit or {}
+bit.band = function(a, b)
+	local result, bitval = 0, 1
+	a, b = tonumber(a) or 0, tonumber(b) or 0
+	while a > 0 and b > 0 do
+		local abit, bbit = a % 2, b % 2
+		if abit == 1 and bbit == 1 then result = result + bitval end
+		a, b = (a - abit) / 2, (b - bbit) / 2
+		bitval = bitval * 2
+	end
+	return result
+end
+
 strsplit = function(separator, text)
 	local out = {}
 	for piece in string.gmatch(text or "", "([^" .. separator .. "]+)") do out[#out + 1] = piece end
@@ -297,6 +327,9 @@ function UnitInRaid(unit)
 	if _G.__raidUnits then return _G.__raidUnits[unit] end
 	return nil
 end
+
+function IsInRaid() return _G.__isInRaid == true end
+function GetNumGroupMembers() return _G.__numGroupMembers or 0 end
 
 function UnitExists(unit)
 	if _G.__existingUnits then return _G.__existingUnits[unit] == true end
@@ -534,8 +567,10 @@ dofile("Libs/LibAnimate/LibAnimate.lua")
 dofile("Libs/LibAnimate/Animations.lua")
 
 local addonPath = (arg and arg[1]) or "NameplateSCT.lua"
+local addonDir = addonPath:gsub("NameplateSCT%.lua$", "")
 local chunk = assert(loadfile(addonPath))
 chunk("NameplateSCT")
+assert(loadfile(addonDir .. "Data/Spells.lua"))()
 
 -- The options modules find the addon as _G.NameplateSCT. AceAddon does not publish it, so
 -- this is the addon's own job; if it stops doing it, the dashboard silently never exists.
@@ -551,6 +586,60 @@ do
 	eq(wqy and wqy.data, "Interface\\AddOns\\NameplateSCT\\Media\\Fonts\\WenQuanYiMicroHei.ttf",
 		"registered font path is the bundled file")
 	eq(wqy and wqy.mask, 143, "registration carries every locale bit (koKR|ruRU|zhCN|zhTW|western)")
+end
+
+-- Forever spell data lives in Data/Spells.lua and resolves unlisted ranks by name.
+do
+	local spells = NS.spells
+	ok(spells ~= nil, "the spell data module populated NS.spells")
+	ok(spells.AOE_DAMAGE_SPELLS[12292] == true, "Sweeping Strikes (12292) is an AoE family")
+	ok(not spells.AOE_DAMAGE_SPELLS[12328], "Death Wish (12328) is not Sweeping Strikes")
+	ok(spells.AOE_DAMAGE_SPELLS[408341] == true, "Forever Fire Nova (408341) is an AoE")
+	ok(spells.AOE_DAMAGE_SPELLS[122] == true, "Forever Frost Nova (122) is an AoE")
+	ok(spells.AOE_DAMAGE_SPELLS[1510] == true, "Forever Volley (1510) is an AoE")
+	ok(spells.AOE_DAMAGE_SPELLS[1264727] == true, "Forever Swipe rank 1 (1264727) is an AoE")
+	ok(spells.AOE_DAMAGE_SPELLS[413260] == true, "Forever Mind Sear (413260) is an AoE")
+	ok(spells.AOE_DAMAGE_SPELLS[407778] == true, "Forever Divine Storm (407778) is an AoE")
+	ok(spells.HOT_HEAL_SPELLS[408120] == true, "Forever Wild Growth (408120) is a HoT")
+	ok(spells.AOE_HEAL_SPELLS[408120] == true, "Forever Wild Growth (408120) is an AoE heal")
+	ok(spells.HOT_HEAL_SPELLS[408521] == true, "Forever Riptide (408521) is a HoT")
+	ok(spells.HOT_HEAL_SPELLS[401859] == true, "Forever Prayer of Mending (401859) is a HoT")
+	ok(spells.AOE_HEAL_SPELLS[401859] == true, "Forever Prayer of Mending (401859) is an AoE heal")
+	ok(spells.DUAL_USE_DAMAGE_SPELLS[402174] == true, "Forever Penance (402174) is dual-use")
+	ok(spells.HEAL_CAPABLE_SPELLS[402174] == true, "Forever Penance (402174) is heal-capable")
+	ok(spells.HEAL_CAPABLE_SPELLS[408521] == true, "Forever Riptide (408521) is heal-capable")
+	eq(spells.schoolMaskFor(1680), SCHOOL_MASK_PHYSICAL, "Whirlwind's Forever school is Physical")
+	eq(spells.schoolMaskFor(10), SCHOOL_MASK_FROST, "Blizzard's Forever school is Frost")
+	eq(spells.schoolMaskFor(1449), SCHOOL_MASK_ARCANE, "Arcane Explosion's Forever school is Arcane")
+	eq(spells.schoolMaskFor(408341), SCHOOL_MASK_FIRE, "Forever Fire Nova's school is Fire")
+	eq(spells.schoolMaskFor(6343), SCHOOL_MASK_PHYSICAL, "Forever Thunder Clap's school is Physical")
+
+	-- The lazy name fallback catches a rank or renumbering the ID list cannot know.
+	_G.__spellNames = {
+		[999888] = "Swipe",
+		[999889] = "Death Wish",
+		[999887] = "Frost Nova",
+	}
+	ok(spells.AOE_DAMAGE_SPELLS[999888] == true, "an unlisted Swipe rank resolves by spell name")
+	ok(not spells.AOE_DAMAGE_SPELLS[999889], "an unlisted unrelated spell does not resolve")
+	eq(spells.schoolMaskFor(999887), SCHOOL_MASK_FROST, "an unlisted rank resolves its school mask by name")
+	local secretLookupOK, secretLookupResult = pcall(function()
+		return spells.AOE_DAMAGE_SPELLS[SECRET]
+	end)
+	ok(secretLookupOK, "a secret spell id lookup does not raise", secretLookupResult)
+	_G.__spellNames = nil
+end
+
+-- Classic Anniversary (TBC 2.5.6, interface 20506): the TBC manifest stays on 20506 and
+-- still loads the shared Forever-safe spell data file.
+do
+	local toc = io.open(addonDir .. "NameplateSCT_TBC.toc", "r")
+	local text = toc and toc:read("*a")
+	if toc then toc:close() end
+	ok(text ~= nil and text:find("## Interface: 20506", 1, true) ~= nil and text:find("20505", 1, true) == nil,
+		"the TBC manifest targets interface 20506 (Classic Anniversary)")
+	ok(text ~= nil and text:find("Data\\Spells.lua", 1, true) ~= nil,
+		"the TBC manifest loads Data/Spells.lua")
 end
 
 -- A v1.57-era saved variable: settings under the shared `global` namespace.
@@ -1057,8 +1146,6 @@ ok(targetOk, "a plain target token is still accepted by the plate lookup", targe
 -- here is what a player sees when they type /nsct.
 --------------------------------------------------------------------------------
 
-local addonDir = addonPath:gsub("NameplateSCT%.lua$", "")
-
 local widgetsOk, widgetsErr = pcall(function()
 	assert(loadfile(addonDir .. "Options/Widgets.lua"))("NameplateSCT")
 end)
@@ -1089,13 +1176,57 @@ if settingsOk then
 	local navOk, navErr = true, nil
 	-- Every page, including the two that used to be skipped here: a page that never builds
 	-- in the harness is a page nobody tests.
-	for _, page in ipairs({ "dashboard", "general", "numbers", "appearance", "animations", "position", "filters", "about" }) do
+	for _, page in ipairs({ "dashboard", "general", "numbers", "appearance", "animations", "position", "filters", "about", "backup" }) do
 		local pageOk, pageErr = pcall(function()
 			NS:OpenDashboard(); _G.NameplateSCTSettingsFrame:SelectPage(page)
 		end)
 		if not pageOk then navOk, navErr = false, page .. ": " .. tostring(pageErr) end
 	end
 	ok(navOk, "every settings page builds", navErr)
+
+	-- Long blocks on the Backup and Filters pages sit inside native ScrollFrames so their
+	-- text is clipped to the field and the buttons below stay clickable.
+	local wrappedBoxes = 0
+	for _, frame in ipairs(createdFrames) do
+		if frame._kind == "ScrollFrame" and frame._scrollChild and frame._scrollChild._kind == "EditBox" then
+			wrappedBoxes = wrappedBoxes + 1
+			if frame._clipsChildren ~= true then
+				ok(false, "a wrapped multi-line box does not clip its child")
+			end
+		end
+	end
+	ok(wrappedBoxes >= 4, "the filter and backup multiline boxes are ScrollFrame-wrapped", wrappedBoxes)
+
+	-- Long text grows the scroll child past the viewport so the ScrollFrame has a range.
+	do
+		local probeParent = CreateFrame("Frame", nil, UIParent)
+		local probe = NS.W.MultiLineBox(probeParent, 0, 0, 200, 60, "regular", 12)
+		probe:SetText(table.concat({ "a", "b", "c", "d", "e", "f", "g", "h" }, "\n"))
+		if probe._scripts and probe._scripts.OnTextChanged then probe._scripts.OnTextChanged(probe) end
+		ok(probe.RefreshScrollRange ~= nil and (probe:GetHeight() or 0) > 60,
+			"a long multiline block grows the scroll child beyond the viewport",
+			probe:GetHeight())
+		probe:SetText("one line")
+		if probe._scripts and probe._scripts.OnTextChanged then probe._scripts.OnTextChanged(probe) end
+		eq(probe:GetHeight(), 60, "short text shrinks the scroll child back to the viewport height")
+	end
+
+	-- Dashboard geometry: the preview grid is a symmetric 4x4 layout filling the content
+	-- width, and the footer status text stops before the right-aligned client label.
+	local previewContainer = NS.previewContainers and NS.previewContainers[1]
+	ok(previewContainer ~= nil and previewContainer.previewCells
+		and #previewContainer.previewCells == 16, "dashboard preview grid has 16 cells")
+	if previewContainer and previewContainer.previewCells and previewContainer.previewCells[5] then
+		local first, fifth = previewContainer.previewCells[1].cell, previewContainer.previewCells[5].cell
+		eq(first and first._w, 217, "dashboard preview cells fill four columns at 217px + 10px gaps")
+		ok(first and fifth and first._point and fifth._point and first._point[1] == fifth._point[1]
+			and (first._point[2] or 0) == 0 and (fifth._point[2] or 0) == 0
+			and (fifth._point[3] or 0) < (first._point[3] or 0),
+			"the fifth preview cell wraps to a new row under the first column")
+	end
+	local statusRegion = _G.NameplateSCTSettingsFrame and _G.NameplateSCTSettingsFrame.statusText
+	ok(statusRegion ~= nil and (statusRegion._w or 999) <= 620,
+		"the footer status text stops before the client label", statusRegion and statusRegion._w)
 
 	local refreshOk, refreshErr = pcall(function() NS:RefreshSettings() end)
 	ok(refreshOk, "the refresh pass runs", refreshErr)
@@ -1708,6 +1839,100 @@ NS.db.profile.showIcon = false
 NS:RefreshSettings()
 
 --------------------------------------------------------------------------------
+-- Damage animations default to the Classic preset, with a one-time migration
+--------------------------------------------------------------------------------
+
+eq(NS.defaults.profile.animations.ability, "classic", "ability hits default to Classic")
+eq(NS.defaults.profile.animations.crit, "classic", "crits default to Classic")
+eq(NS.defaults.profile.animations.autoattack, "classic", "auto attacks default to Classic")
+eq(NS.defaults.profile.animations.autoattackcrit, "classic", "auto attack crits default to Classic")
+eq(NS.defaults.profile.animations.miss, "classic", "misses default to Classic")
+eq(NS.defaults.profile.animationsPersonal.normal, "classic", "damage you take defaults to Classic")
+eq(NS.defaults.profile.animationsPersonal.crit, "classic", "crits on you default to Classic")
+eq(NS.defaults.profile.animationsPersonal.miss, "classic", "misses on you default to Classic")
+eq(NS.defaults.profile.animations.heal, "verticalUp", "heals keep Vertical Up")
+eq(NS.defaults.profile.animations.healCrit, "verticalUp", "heal crits keep Vertical Up")
+
+do
+	local saved = { iconDefaultOff = true, whiteDefaultOn = true }
+	_G.NSCTMigrationTestDB = saved
+	local db = {
+		profile = {
+			animations = {
+				ability = "fountain",
+				crit = "verticalUp",
+				miss = "verticalUp",
+				heal = "verticalUp",
+				healCrit = "verticalUp",
+				autoattack = "fountain",
+				autoattackcrit = "verticalUp",
+			},
+			animationsPersonal = {
+				normal = "rainfall",
+				crit = "verticalUp",
+				miss = "verticalUp",
+			},
+		},
+	}
+	eq(NS.applyDefaultChanges(db, "NSCTMigrationTestDB"), true,
+		"a profile carrying the old animation defaults is migrated once")
+	eq(db.profile.animations.ability, "classic", "old ability default moves to Classic")
+	eq(db.profile.animations.autoattack, "classic", "old auto-attack default moves to Classic")
+	eq(db.profile.animations.crit, "classic", "old crit default moves to Classic")
+	eq(db.profile.animationsPersonal.normal, "classic", "old personal damage default moves to Classic")
+	eq(_G.NSCTMigrationTestDB.classicDamageAnims, true, "the animation migration is recorded")
+
+	db.profile.animations.ability = "arc"
+	db.profile.animations.crit = "verticalUp"
+	saved.classicDamageAnims = nil
+	eq(NS.applyDefaultChanges(db, "NSCTMigrationTestDB"), true,
+		"the migration still runs for a profile without the flag")
+	eq(db.profile.animations.ability, "arc", "a custom animation choice is preserved")
+	eq(db.profile.animations.crit, "classic", "an unchanged default is migrated")
+	eq(NS.applyDefaultChanges(db, "NSCTMigrationTestDB"), false,
+		"the animation migration does not run twice")
+	_G.NSCTMigrationTestDB = nil
+end
+
+--------------------------------------------------------------------------------
+-- Auto attribution mode: Balanced solo/5-man, Strict raid, with manual overrides
+--------------------------------------------------------------------------------
+
+eq(NS.defaults.profile.attributionMode, "auto", "damage & heal filter defaults to Auto")
+
+do
+	local saved = {
+		iconDefaultOff = true,
+		whiteDefaultOn = true,
+		classicDamageAnims = true,
+	}
+	_G.NSCTAutoMigrationDB = saved
+	local db = { profile = { attributionMode = "strict" } }
+	eq(NS.applyDefaultChanges(db, "NSCTAutoMigrationDB"), true,
+		"a profile carrying the old Strict default moves to Auto once")
+	eq(db.profile.attributionMode, "auto", "the old Strict default becomes Auto")
+	eq(_G.NSCTAutoMigrationDB.autoAttribution, true, "the attribution migration is recorded")
+
+	saved.autoAttribution = nil
+	db.profile.attributionMode = "balanced"
+	eq(NS.applyDefaultChanges(db, "NSCTAutoMigrationDB"), false,
+		"a custom attribution filter is not migrated")
+	eq(db.profile.attributionMode, "balanced", "the custom attribution filter is preserved")
+	eq(NS.applyDefaultChanges(db, "NSCTAutoMigrationDB"), false,
+		"the attribution migration does not run twice")
+
+	-- A fresh profile (nil mode) must NOT be rewritten: nil already resolves to Auto,
+	-- and writing on first load would also resurrect a deliberately removed key.
+	saved.autoAttribution = nil
+	db.profile.attributionMode = nil
+	eq(NS.applyDefaultChanges(db, "NSCTAutoMigrationDB"), false,
+		"a nil attribution mode is left alone (it already resolves to Auto)")
+	eq(db.profile.attributionMode, nil, "a fresh profile keeps a nil attribution mode")
+	eq(_G.NSCTAutoMigrationDB.autoAttribution, true, "the nil-mode run still records the migration")
+	_G.NSCTAutoMigrationDB = nil
+end
+
+--------------------------------------------------------------------------------
 -- Configurable shadow: a second FontString, because the client's own shadow is a fixed
 -- 1px copy with no size, distance, angle or colour.
 --------------------------------------------------------------------------------
@@ -2222,6 +2447,31 @@ ok(pickOk, "picking a value does not raise", pickErr)
 eq(shownMenus(), 0, "picking closes the menu")
 ok(NS.db.profile.displayMode ~= originalMode, "picking writes the chosen value")
 NS.db.profile.displayMode = originalMode
+
+-- CJK option labels are measured, not byte-counted: a 10-character Chinese label must
+-- open a menu narrower than the 360px cap the old byte estimate forced.
+do
+	local zhButton = byPath.displayMode and byPath.displayMode.control
+	ok(zhButton ~= nil, "the display mode row exists for the CJK menu width check")
+	if zhButton then
+		pcall(zhButton._scripts.OnClick, zhButton)
+		local menu = NS.selectMenu
+		-- Reopen with a synthetic CJK-heavy option list through the same widget path.
+		local W = NS.W
+		local anchor = CreateFrame("Frame", nil, UIParent)
+		anchor:SetSize(180, 30)
+		W.OpenSelect(anchor, {
+			{ value = "zh", text = "自动（单人/5人均衡，团队严格）" },
+		}, "zh", function() end)
+		local menuWidth = menu and menu:GetWidth()
+		ok(menuWidth ~= nil and menuWidth <= 360 and menuWidth < 340,
+			"a CJK-heavy menu sizes by measured width, not byte length (no 360px clamp)",
+			menuWidth)
+		ok(menuWidth ~= nil and menuWidth >= 200,
+			"a CJK-heavy menu is still wide enough for its longest label", menuWidth)
+		if W.CloseSelect then W.CloseSelect() end
+	end
+end
 
 -- Clicking the row that is already open closes it instead of stacking another.
 pcall(modeButton._scripts.OnClick, modeButton)
@@ -2950,6 +3200,145 @@ plateFrames["nameplate2"] = nil
 NS:ClearAttribution()
 
 --------------------------------------------------------------------------------
+-- AoE school-mask check and per-plate single-hit cap
+--------------------------------------------------------------------------------
+
+do
+	NS.db.profile.attributionMode = "balanced"
+	_G.__unitIsTarget = "nameplate1"
+	plateFrames.target = plateFrames["nameplate1"]
+
+	-- Whirlwind is Physical in Forever: a Fire hit inside its window must not consume it.
+	NS:ClearAttribution()
+	_G.__now = 2200
+	FireCastEvent("UNIT_SPELLCAST_SENT", "player", nil, "cast-ww-school-1", 1680)
+	FireCastEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-ww-school-1", 1680)
+	NS.diagnostics.drawn = 0
+	FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 400, SCHOOL_MASK_FIRE)
+	eq(NS.diagnostics.drawn, 0, "a cross-school hit is not admitted by an AoE cast")
+	FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 400, SCHOOL_MASK_PHYSICAL)
+	eq(NS.diagnostics.drawn, 1, "the matching-school hit still draws")
+	-- One single-hit AoE cast may only land once on the same plate.
+	_G.__now = 2200.2
+	FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 400, SCHOOL_MASK_PHYSICAL)
+	eq(NS.diagnostics.drawn, 1, "a second hit on the same plate is capped for a single-hit AoE")
+	-- A re-cast inside the window does NOT reset the cap: it is keyed by spell+plate
+	-- with an expiry outside the cast entries, so the second cast still cannot land
+	-- a second number on this plate.
+	_G.__now = 2200.4
+	FireCastEvent("UNIT_SPELLCAST_SENT", "player", nil, "cast-ww-school-2", 1680)
+	FireCastEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-ww-school-2", 1680)
+	FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 400, SCHOOL_MASK_PHYSICAL)
+	eq(NS.diagnostics.drawn, 1, "re-casting inside the window does not reset the per-plate cap")
+	-- After the window expires the cap lifts.
+	_G.__now = 2203.0
+	FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 400, SCHOOL_MASK_PHYSICAL)
+	eq(NS.diagnostics.drawn, 1, "the capped hit stays dropped after the cast itself expires")
+	FireCastEvent("UNIT_SPELLCAST_SENT", "player", nil, "cast-ww-school-3", 1680)
+	FireCastEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-ww-school-3", 1680)
+	FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 400, SCHOOL_MASK_PHYSICAL)
+	eq(NS.diagnostics.drawn, 2, "once the cap window expires a new cast hits the plate again")
+
+	-- Ground/multi-hit AoEs are exempt from the per-plate cap: Blizzard ticks repeatedly.
+	NS:ClearAttribution()
+	_G.__now = 2201
+	FireCastEvent("UNIT_SPELLCAST_SENT", "player", nil, "cast-blizzard-1", 10)
+	FireCastEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-blizzard-1", 10)
+	NS.diagnostics.drawn = 0
+	FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 100, SCHOOL_MASK_FROST)
+	FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 100, SCHOOL_MASK_FROST)
+	eq(NS.diagnostics.drawn, 2, "a ground AoE may tick repeatedly on the same plate")
+	FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 100, SCHOOL_MASK_FIRE)
+	eq(NS.diagnostics.drawn, 2, "a ground AoE still rejects the wrong school")
+
+	-- A miss can carry schoolMask 0: the school check skips it rather than dropping it.
+	NS:ClearAttribution()
+	_G.__now = 2202
+	FireCastEvent("UNIT_SPELLCAST_SENT", "player", nil, "cast-ww-zero-miss", 1680)
+	FireCastEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-ww-zero-miss", 1680)
+	NS.diagnostics.drawn = 0
+	FireEvent("UNIT_COMBAT", "nameplate1", "DODGE", "", 0, 0)
+	eq(NS.diagnostics.drawn, 1, "an AoE miss with schoolMask 0 is not rejected by the school check")
+
+	NS:ClearAttribution()
+	_G.__unitIsTarget = nil
+	plateFrames.target = nil
+	NS.db.profile.attributionMode = "strict"
+end
+
+--------------------------------------------------------------------------------
+-- Auto attribution behavior: off-target AoE shows in solo/5-man, stays strict in raids
+--------------------------------------------------------------------------------
+
+do
+	local previousMode = NS.db.profile.attributionMode
+	plateFrames["nameplate2"] = plateFrames["nameplate2"] or CreateFrame("Frame", "PlateAutoOff")
+	_G.__unitIsTarget = "nameplate1"
+	plateFrames.target = plateFrames["nameplate1"]
+	_G.__unitThreat = { nameplate2 = 1 }
+
+	-- Auto in solo: Balanced, so an engaged off-target AoE hit draws.
+	NS.db.profile.attributionMode = "auto"
+	_G.__isInRaid = false
+	_G.__numGroupMembers = 1
+	_G.__now = 2300
+	NS:ClearAttribution()
+	FireCastEvent("UNIT_SPELLCAST_SENT", "player", nil, "cast-auto-solo", 1680)
+	FireCastEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-auto-solo", 1680)
+	NS.diagnostics.drawn = 0
+	FireEvent("UNIT_COMBAT", "nameplate2", "WOUND", "", 400, SCHOOL_MASK_PHYSICAL)
+	eq(NS.diagnostics.drawn, 1, "auto mode draws your off-target AoE in solo play")
+
+	-- Auto in a raid: Strict, so an off-target hit is dropped.
+	_G.__isInRaid = true
+	_G.__numGroupMembers = 15
+	_G.__now = 2302
+	NS:ClearAttribution()
+	FireCastEvent("UNIT_SPELLCAST_SENT", "player", nil, "cast-auto-raid", 1680)
+	FireCastEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-auto-raid", 1680)
+	NS.diagnostics.drawn = 0
+	FireEvent("UNIT_COMBAT", "nameplate2", "WOUND", "", 400, SCHOOL_MASK_PHYSICAL)
+	eq(NS.diagnostics.drawn, 0, "auto mode uses Strict in a raid and drops off-target AoE")
+
+	-- Manual Strict override still drops off-target AoE in solo.
+	NS.db.profile.attributionMode = "strict"
+	_G.__isInRaid = false
+	_G.__numGroupMembers = 1
+	_G.__now = 2304
+	NS:ClearAttribution()
+	FireCastEvent("UNIT_SPELLCAST_SENT", "player", nil, "cast-strict-solo", 1680)
+	FireCastEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-strict-solo", 1680)
+	NS.diagnostics.drawn = 0
+	FireEvent("UNIT_COMBAT", "nameplate2", "WOUND", "", 400, SCHOOL_MASK_PHYSICAL)
+	eq(NS.diagnostics.drawn, 0, "manual Strict override still drops off-target AoE in solo play")
+
+	-- Manual Balanced override draws off-target AoE even in a raid.
+	NS.db.profile.attributionMode = "balanced"
+	_G.__isInRaid = true
+	_G.__numGroupMembers = 15
+	_G.__now = 2306
+	NS:ClearAttribution()
+	FireCastEvent("UNIT_SPELLCAST_SENT", "player", nil, "cast-balanced-raid", 1680)
+	FireCastEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-balanced-raid", 1680)
+	NS.diagnostics.drawn = 0
+	FireEvent("UNIT_COMBAT", "nameplate2", "WOUND", "", 400, SCHOOL_MASK_PHYSICAL)
+	eq(NS.diagnostics.drawn, 1, "manual Balanced override draws off-target AoE in a raid")
+
+	-- Clean up and let the cached group state settle as solo before later tests.
+	NS.db.profile.attributionMode = previousMode
+	_G.__isInRaid = false
+	_G.__numGroupMembers = 1
+	_G.__now = 2310
+	NS:ClearAttribution()
+	_G.__isInRaid = nil
+	_G.__numGroupMembers = nil
+	_G.__unitThreat = nil
+	_G.__unitIsTarget = nil
+	plateFrames.target = nil
+	plateFrames["nameplate2"] = nil
+end
+
+--------------------------------------------------------------------------------
 -- Animation styles ported from ClassicNumbers. They are pure position maths, so the
 -- proof is that every selectable style reaches its number and survives the tick: a
 -- missing easing curve, a nil offset or a bad branch shows up here instead of in game.
@@ -3504,6 +3893,26 @@ eq(NS.diagnostics.drawn, _G.__probeDrawn + 1, "restoring the shipping window dra
 	FireEvent("PLAYER_SWING", 2.0, 0)
 	eq(NS.diagnostics.drawn, beforeRev + 2,
 		"reverse-ordered hit 0.15 s before PLAYER_SWING is confirmed inside REVERSE")
+
+	-- A cross-school hit queued behind a Whirlwind cast must NOT be confirmed by the
+	-- stamp replay: Priority 3 refused it on school, and Priority 4 must not then
+	-- admit it as a white swing when PLAYER_SWING replays it through UNIT_COMBAT.
+	NS:ClearAttribution()
+	FireEvent("PLAYER_ENTER_COMBAT")
+	_G.__now = 3079.97
+	FireCastEvent("UNIT_SPELLCAST_SENT", "player", nil, "cast-ww-replay", 1680)
+	FireCastEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-ww-replay", 1680)
+	local beforeReplay = NS.diagnostics.drawn
+	_G.__now = 3079.98
+	FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 400, SCHOOL_MASK_FIRE)
+	_G.__now = 3080.0
+	FireEvent("PLAYER_SWING", 2.0, 0)
+	eq(NS.diagnostics.drawn, beforeReplay,
+		"a cross-school hit queued behind an AoE cast is not confirmed by the stamp replay")
+	_G.__now = 3080.02
+	FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 400, SCHOOL_MASK_PHYSICAL)
+	eq(NS.diagnostics.drawn, beforeReplay + 1,
+		"the matching-school hit after the replay still draws")
 end)()
 
 -- The pet interval follows the pet's own attack speed where the client reports it, so a slow pet
@@ -4577,6 +4986,29 @@ end)()
 	ok(critFs and critFs.shadow ~= nil and critFs.shadow._scale ~= nil
 		and math.abs((critFs.shadow._scale or 1) - (critFs._scale or 1)) < 0.001 and (critFs._scale or 1) > 1.1,
 		"crit shadow scale follows the pop scale")
+
+	-- Miss/dodge/parry pop: a LibAnimate-driven miss carries the pop as SCALE
+	-- keyframes, never the legacy SetTextHeight ramp as well (double-driving the
+	-- number is what desynced its sibling shadow). The shadow mirrors the scale.
+	flushAll()
+	local popSavedShadow = NS.db.profile.textShadow
+	NS.db.profile.textShadow = true
+	local popT0 = _G.__now
+	NS:DisplayText(nil, "DODGE", 20, "verticalUp", nil, true, nil, "nameplate1", 1, 1, 1, "miss")
+	local popFs = _G.__lastNumberFontString
+	_G.__now = popT0 + 0.04
+	tickDriver()
+	pcall(finalTick, NS.frame)
+	ok(popFs and popFs.pow == true and popFs.usesLibAnimate,
+		"miss pop is LibAnimate-driven")
+	ok(popFs and popFs._textHeight == nil,
+		"miss pop never writes text height (legacy ramp skipped)")
+	ok(popFs and popFs.shadow and popFs.shadow._scale ~= nil and (popFs._scale or 1) > 1.1
+		and math.abs((popFs.shadow._scale or 1) - (popFs._scale or 1)) < 0.001,
+		"miss shadow scale mirrors the number's pop scale",
+		("shadow=%s number=%s"):format(tostring(popFs and popFs.shadow and popFs.shadow._scale),
+			tostring(popFs and popFs._scale)))
+	NS.db.profile.textShadow = popSavedShadow
 
 	-- C2: stagger ghost suppression — delayed classic spawn held at alpha 0 until its
 	-- delay elapses (driver does not reapply kf1 during delay; legacy loop holds 0).

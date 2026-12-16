@@ -84,6 +84,7 @@ end
 ---@field db any
 ---@field frame NameplateSCTFrame
 ---@field L table<string, string>
+---@field spells any
 ---@field W any palette and widget helpers, installed by Options/Widgets.lua
 ---@field OpenDashboard (fun(self: NameplateSCT))? installed by Options/Settings.lua
 ---@field screenAnchors table?
@@ -102,6 +103,8 @@ local NameplateSCT = AceAddon:NewAddon("NameplateSCT", "AceConsole-3.0", "AceEve
 -- palette, no dashboard, and /nsct silently falls through to the Blizzard AddOns panel.
 _G.NameplateSCT = NameplateSCT
 NameplateSCT.L = L
+NameplateSCT.spells = {}
+local spells = NameplateSCT.spells
 local addonFrame = CreateFrame("Frame", nil, UIParent)
 ---@cast addonFrame NameplateSCTFrame
 NameplateSCT.frame = addonFrame
@@ -284,6 +287,54 @@ local function isOtherGroupMember(unit)
 
 	groupMemberCache[unit] = { blocked = blocked, at = now }
 	return blocked
+end
+
+local raidGroupCache = { at = -1, value = false }
+
+--- Whether the player is currently in a raid group. A client that refuses the group APIs
+--- falls through to the 5-player party threshold; nothing here reads a secret as a boolean.
+---@return boolean
+local function inRaidGroup()
+	local now = GetTime()
+	if raidGroupCache.at >= 0 and (now - raidGroupCache.at) < GROUP_MEMBER_TTL then
+		return raidGroupCache.value
+	end
+
+	local isRaid = false
+	local raidFn = _G.IsInRaid
+	if type(raidFn) == "function" then
+		local ok, result = pcall(raidFn)
+		if ok and result ~= nil and canaccessvalue(result) and not isSecretValue(result) then
+			isRaid = result == true
+		end
+	end
+	if not isRaid and unitInRaid("player") then
+		isRaid = true
+	end
+	if not isRaid then
+		local countFn = _G.GetNumGroupMembers
+		if type(countFn) == "function" then
+			local ok, count = pcall(countFn)
+			if ok and count ~= nil and canaccessvalue(count) and not isSecretValue(count)
+				and type(count) == "number" then
+				isRaid = count > 5
+			end
+		end
+	end
+
+	raidGroupCache.at = now
+	raidGroupCache.value = isRaid
+	return isRaid
+end
+
+--- Resolve the saved filter mode. Auto is Balanced in solo / 5-man and Strict in raids;
+--- explicit modes pass through unchanged.
+---@param profile table?
+---@return string
+local function effectiveAttributionMode(profile)
+	local mode = (profile and profile.attributionMode) or "auto"
+	if mode ~= "auto" then return mode end
+	return inRaidGroup() and "strict" or "balanced"
 end
 
 -- UnitGUID is AllowedWhenUntainted: a secret unit token raises before it can return, and its
@@ -567,7 +618,8 @@ local defaults = {
 		missColor = "ffffff",
 
 		-- Restricted-client attribution controls (Forever / Midnight). Ignored when CLEU is active.
-		attributionMode = "strict",
+		-- Auto keeps Strict in raids and uses Balanced in solo / 5-man (with manual overrides).
+		attributionMode = "auto",
 		attributePlayerDots = true,
 		attributeAoeCasts = true,
 		attributePetTargets = true,
@@ -621,13 +673,15 @@ local defaults = {
 		},
 
 		animations = {
-			ability = "fountain",
-			crit = "verticalUp",
-			miss = "verticalUp",
+			-- Damage families default to the Classic preset's straight float; healing keeps
+			-- the Vertical Up rise.
+			ability = "classic",
+			crit = "classic",
+			miss = "classic",
 			heal = "verticalUp",
 			healCrit = "verticalUp",
-			autoattack = "fountain",
-			autoattackcrit = "verticalUp",
+			autoattack = "classic",
+			autoattackcrit = "classic",
 			animationspeed = 1,
 			fireworksRadius = 100,
 			fireworksDuration = 1,
@@ -644,9 +698,9 @@ local defaults = {
 		},
 
 		animationsPersonal = {
-			normal = "rainfall",
-			crit = "verticalUp",
-			miss = "verticalUp",
+			normal = "classic",
+			crit = "classic",
+			miss = "classic",
 		},
 
 		formatting = {
@@ -718,18 +772,34 @@ end
 -- LOCAL CONSTANTS --
 ---------------------
 
-local SMALL_HIT_EXPIRY_WINDOW = 30
-local SMALL_HIT_MULTIPIER = 0.5
-
--- Fallback travel distances: used when a profile predates the travel settings, and as
--- the LibAnimate registration defaults (defaultDistance below). Live values come from
--- the profile leaves. The bounds (vertical 20-200, classic 10-100) are declared in the
--- defaults table, mirrored by the travel sliders on the dashboard and Animations page,
--- and clamped at read here: change all three together or the slider lies.
-local ANIMATION_VERTICAL_DISTANCE = 75
--- ClassicFCT's classic preset scrolls straight up: same distance knob style as the vertical
--- styles, but linear and over the Animation speed setting.
-local ANIMATION_CLASSIC_DISTANCE = 32
+local ANIM_CONST = {
+	smallHitExpiryWindow = 30,
+	smallHitMultiplier = 0.5,
+	-- Fallback travel distances: used when a profile predates the travel settings, and as
+	-- the LibAnimate registration defaults (defaultDistance below). Live values come from
+	-- the profile leaves. The bounds (vertical 20-200, classic 10-100) are declared in the
+	-- defaults table, mirrored by the travel sliders on the dashboard and Animations page,
+	-- and clamped at read here: change all three together or the slider lies.
+	verticalDistance = 75,
+	-- ClassicFCT's classic preset scrolls straight up: same distance knob style as the vertical
+	-- styles, but linear and over the Animation speed setting.
+	classicDistance = 32,
+	arcSweep = 30,
+	swayWidth = 18,
+	waveWidth = 22,
+	waveDecay = 0.15,
+	arcXMin = 50,
+	arcXMax = 150,
+	arcYTopMin = 10,
+	arcYTopMax = 50,
+	arcYBottomMin = 10,
+	arcYBottomMax = 50,
+	rainfallXMax = 75,
+	rainfallYMin = 50,
+	rainfallYMax = 100,
+	rainfallYStartMin = 5,
+	rainfallYStartMax = 15,
+}
 
 function NameplateSCT:RegisterLibAnimateStyles()
 	local libAnimate = self.libAnimate
@@ -843,26 +913,6 @@ function NameplateSCT:RegisterLibAnimateStyles()
 	end
 end
 
-local ANIMATION_ARC_SWEEP = 30
-local ANIMATION_SWAY_WIDTH = 18
-local ANIMATION_WAVE_WIDTH = 22
-local ANIMATION_WAVE_DECAY = 0.15
-
-local ANIMATION_ARC_X_MIN = 50
-local ANIMATION_ARC_X_MAX = 150
-local ANIMATION_ARC_Y_TOP_MIN = 10
-local ANIMATION_ARC_Y_TOP_MAX = 50
-local ANIMATION_ARC_Y_BOTTOM_MIN = 10
-local ANIMATION_ARC_Y_BOTTOM_MAX = 50
-
--- local ANIMATION_SHAKE_DEFLECTION = 15
--- local ANIMATION_SHAKE_NUM_SHAKES = 4
-
-local ANIMATION_RAINFALL_X_MAX = 75
-local ANIMATION_RAINFALL_Y_MIN = 50
-local ANIMATION_RAINFALL_Y_MAX = 100
-local ANIMATION_RAINFALL_Y_START_MIN = 5
-local ANIMATION_RAINFALL_Y_START_MAX = 15
 
 -- The crit scale timeline: powSizing sampled densely over its first-sixth window
 -- (OutQuint up to 2.0, InQuint back to 1.0 — including its small step at the join,
@@ -1024,7 +1074,7 @@ function NameplateSCT:SamplingHelpers()
 		return {
 			type = "entrance",
 			defaultDuration = 1.0,
-			defaultDistance = distance or ANIMATION_VERTICAL_DISTANCE,
+			defaultDistance = distance or ANIM_CONST.verticalDistance,
 			keyframes = keyframes,
 		}
 	end
@@ -1073,7 +1123,7 @@ function NameplateSCT:SampledAnimationSpecs()
 
 	add("nsctVerticalUp", zero, function(p) return p * p end, alphaInExpo)
 	add("nsctVerticalDown", zero, function(p) return -p * p end, alphaInExpo)
-	add("nsctClassicRise", zero, function(p) return p end, alphaInExpo, nil, ANIMATION_CLASSIC_DISTANCE)
+	add("nsctClassicRise", zero, function(p) return p end, alphaInExpo, nil, ANIM_CONST.classicDistance)
 	add("nsctClassicNumbersNormal", zero, function(p) return 1 - (1 - p) ^ 2 end,
 		alphaClassicNumbers, samplePoints(0.3))
 	-- Legacy crit branch does not rise at all (y = lane only) — sampled as such.
@@ -1133,13 +1183,17 @@ function NameplateSCT:SampledAnimationSpecs()
 
 	-- Miss hold variants: identical sampled/catalogue motion, alpha held at 1.0 (the
 	-- chain's fadeOut owns the terminal fade; the sampled InExpo curve is ~1 until late
-	-- anyway). Classic families are excluded by design (see Animate dispatch).
+	-- anyway). The old text-height pop is merged in as SCALE keyframes: a miss is
+	-- LibAnimate-driven, so the legacy SetTextHeight ramp cannot run on it as well (it
+	-- double-drives the number and the sibling shadow could never match both). Classic
+	-- families are excluded by design (see Animate dispatch).
 	for _, baseName in ipairs({ "nsctVerticalUp", "nsctVerticalDown", "nsctRainfall",
 		"nsctZoomIn", "nsctBounceIn",
 		"nsctDriftUp", "nsctShake", "nsctJackpot" }) do
 		local base = specs[baseName]
 		if base then
-			specs[baseName .. "Miss"] = definition(missVariant(base.keyframes), base.defaultDistance)
+			specs[baseName .. "Miss"] = definition(
+				self:CritPopKeyframes(missVariant(base.keyframes)), base.defaultDistance)
 		end
 	end
 
@@ -1154,10 +1208,10 @@ end
 -- full-catalogue registration merges this view in (see SampledAnimationSpecs).
 function NameplateSCT:ShapeAnimationSpecs()
 	local H = self:SamplingHelpers()
-	local vert = H.clamped("verticalDistance", ANIMATION_VERTICAL_DISTANCE, 20, 200)
-	local arcFrac = H.clamped("arcSweep", ANIMATION_ARC_SWEEP, 0, 120) / vert
-	local swayFrac = H.clamped("swayWidth", ANIMATION_SWAY_WIDTH, 0, 80) / vert
-	local waveFrac = H.clamped("waveWidth", ANIMATION_WAVE_WIDTH, 0, 80) / vert
+	local vert = H.clamped("verticalDistance", ANIM_CONST.verticalDistance, 20, 200)
+	local arcFrac = H.clamped("arcSweep", ANIM_CONST.arcSweep, 0, 120) / vert
+	local swayFrac = H.clamped("swayWidth", ANIM_CONST.swayWidth, 0, 80) / vert
+	local waveFrac = H.clamped("waveWidth", ANIM_CONST.waveWidth, 0, 80) / vert
 
 	local specs = {}
 	local function addStyle(prefix, txOf)
@@ -1174,7 +1228,7 @@ function NameplateSCT:ShapeAnimationSpecs()
 
 	addStyle("nsctArc", function(p) return arcFrac * (1 - (1 - p) ^ 5) end)
 	addStyle("nsctSway", function(p) return swayFrac * math.sin(p * math.pi) end)
-	addStyle("nsctWave", function(p) return waveFrac * math.sin(p * math.pi * 2.5) * (1 - p * ANIMATION_WAVE_DECAY) end)
+	addStyle("nsctWave", function(p) return waveFrac * math.sin(p * math.pi * 2.5) * (1 - p * ANIM_CONST.waveDecay) end)
 
 	return specs
 end
@@ -1403,6 +1457,14 @@ end
 -- amount is passed to both sinks by identity and never formatted - and takes its own size,
 -- distance, angle, colour and opacity. Exactly one shadow is ever drawn: while the custom
 -- one is on, the client's own offset copy is switched off.
+--
+-- The shadow is a sibling, not a child, so the number's SetScale (LibAnimate keyframes) and
+-- SetTextHeight (legacy pow pop) never reach it. It is kept in lockstep by two rules:
+--  * size: its font height is the number's current height * shadow.size (setHeight);
+--  * scale: its scale is the number's current scale (setScale) - or exactly the ratio the
+--    legacy pop is applying while the number is being scaled by height instead.
+-- Both are driven from the SAME value the number receives on the same frame, so the two
+-- can never drift a frame apart.
 ---@param fontString NameplateSCTFontString
 ---@param size number?
 local function applyShadow(fontString, size)
@@ -1413,6 +1475,7 @@ local function applyShadow(fontString, size)
 	if not profile.textShadow then
 		fontString:SetShadowOffset(0, 0)
 		shadow:SetAlpha(0)
+		shadow:SetScale(1)
 		return
 	end
 
@@ -1427,10 +1490,52 @@ local function applyShadow(fontString, size)
 	local red, green, blue = hexToRGB(profile.shadow.color or "000000")
 	shadow:SetTextColor(red, green, blue)
 	shadow:SetAlpha((fontString:GetAlpha() or 1) * (profile.shadow.alpha or 1))
+	-- Start from identity scale; the per-frame sync mirrors the number's animated scale.
+	shadow:SetScale(1)
 	shadow:ClearAllPoints()
 	shadow:SetPoint("CENTER", fontString, "CENTER",
 		distance * math.cos(angle), distance * math.sin(angle))
 	shadow:Show()
+end
+
+-- Resize the shadow to follow the number's current height. Called on the pow ramp with the
+-- exact height handed to FontString:SetTextHeight. It uses SetTextHeight too (not SetFont):
+-- a font size and a rendered string height are different units, and feeding the height to
+-- SetFont left the shadow slightly too big at the top of the ramp.
+---@param fontString NameplateSCTFontString
+---@param height number
+local function sizeShadowToHeight(fontString, height)
+	local shadow = fontString.shadow
+	if not shadow then return end
+	local profile = NameplateSCT.db.profile
+	if not profile.textShadow then return end
+	shadow:SetTextHeight(height * (profile.shadow.size or 1))
+end
+
+-- Mirror the number's animated scale and alpha onto its shadow. The shadow is a sibling,
+-- not a child, so it never inherits the number's SetScale. It is the single owner of the
+-- shadow's scale/alpha while a number animates: the per-frame sync and the synchronous
+-- post-start sync both go through here, so no other write can disagree with it.
+-- GetScale/GetAlpha are plain here: scale is only ever set from plain profile/keyframe
+-- fractions, never from a secret amount, and alpha is set from the same plain fractions.
+---@param fontString NameplateSCTFontString
+local function syncShadow(fontString)
+	local shadow = fontString.shadow
+	if not shadow then return end
+	local profile = NameplateSCT.db.profile
+	if not profile.textShadow then
+		shadow:SetScale(1)
+		shadow:SetAlpha(0)
+		return
+	end
+	local scale = fontString:GetScale() or 1
+	if canaccessvalue(scale) and not isSecretValue(scale) then
+		shadow:SetScale(scale)
+	end
+	local alpha = fontString:GetAlpha() or 1
+	if canaccessvalue(alpha) and not isSecretValue(alpha) then
+		shadow:SetAlpha(alpha * (profile.shadow.alpha or 1))
+	end
 end
 
 -- Exported for the settings window, which renders its own preview with the same rules.
@@ -1611,8 +1716,10 @@ local function recycleFontString(fontString)
 	fontString:SetShadowOffset(0, 0)
 	if fontString.shadow then
 		fontString.shadow:SetAlpha(0)
+		fontString.shadow:SetScale(1)
 		fontString.shadow:Hide()
 	end
+	fontString:SetScale(1)
 	fontString:ClearAllPoints()
 
 	table.insert(fontStringCache, fontString)
@@ -2068,6 +2175,43 @@ local function applyDefaultChanges(db, savedVariableName)
 		saved.whiteDefaultOn = true
 	end
 
+	-- Damage & heal filter used to default to Strict. Auto now uses Balanced in solo / 5-man
+	-- (so your off-target AoE shows) and Strict in raids; move the old default once. A nil
+	-- mode already resolves to Auto (see effectiveAttributionMode), so only an explicit
+	-- persisted "strict" is rewritten — never write on a fresh profile.
+	if saved.autoAttribution ~= true then
+		if db.profile.attributionMode == "strict" then
+			db.profile.attributionMode = "auto"
+			changed = true
+		end
+		saved.autoAttribution = true
+	end
+
+	-- Damage animations now default to the Classic preset's straight float. Move a profile
+	-- that still carries one of the old default styles; a custom pick is left untouched.
+	if saved.classicDamageAnims ~= true then
+		local animations = db.profile.animations
+		local personal = db.profile.animationsPersonal
+		local oldDefaults = {
+			{ animations, "ability", "fountain" },
+			{ animations, "crit", "verticalUp" },
+			{ animations, "miss", "verticalUp" },
+			{ animations, "autoattack", "fountain" },
+			{ animations, "autoattackcrit", "verticalUp" },
+			{ personal, "normal", "rainfall" },
+			{ personal, "crit", "verticalUp" },
+			{ personal, "miss", "verticalUp" },
+		}
+		for _, entry in ipairs(oldDefaults) do
+			local group = entry[1]
+			if type(group) == "table" and group[entry[2]] == entry[3] then
+				group[entry[2]] = "classic"
+				changed = true
+			end
+		end
+		saved.classicDamageAnims = true
+	end
+
 	return changed
 end
 
@@ -2421,7 +2565,6 @@ local function AnimationOnUpdate()
 		local useOffTarget = profile.useOffTargetAppearance
 		local offTargetAlpha = profile.offTargetFormatting.alpha
 		local useShadow = profile.textShadow
-		local shadowAlpha = profile.shadow.alpha or 1
 
 		for fontString, _ in pairs(animating) do
 			local duration = fontString.animatingDuration
@@ -2477,14 +2620,6 @@ local function AnimationOnUpdate()
 						frame:SetAlpha(startAlpha)
 						fontString.parentAlpha = startAlpha
 					end
-					if fontString.shadow then
-						if useShadow then
-							local fsAlpha = fontString:GetAlpha() or 1
-							fontString.shadow:SetAlpha(fsAlpha * shadowAlpha)
-						else
-							fontString.shadow:SetAlpha(0)
-						end
-					end
 				else
 					if fontString.animation == "classicnumbers" then
 						if elapsed / duration < 0.3 then
@@ -2497,25 +2632,25 @@ local function AnimationOnUpdate()
 					end
 					if alpha > 1 then alpha = 1 elseif alpha < 0 then alpha = 0 end -- avoid rare occurences of eg: 1.0003 from the Lib being used to set Alpha
 					fontString:SetAlpha(alpha)
-					if fontString.shadow then
-						-- The shadow fades with the text, never on its own.
-						if useShadow then
-							fontString.shadow:SetAlpha(alpha * shadowAlpha)
-						else
-							fontString.shadow:SetAlpha(0)
-						end
-					end
 				end
 
-				-- sizing (skipped when the LibAnimate crit variant already popped: scale
-				-- keyframes replaced the SetTextHeight curve, see CritPopKeyframes)
-				if (fontString.pow and not fontString.critScaled) then
+				-- sizing (skipped for every LibAnimate-driven number: its keyframes carry
+				-- the pop as scale, and running the SetTextHeight ramp as well would
+				-- double-drive the number and desync its sibling shadow)
+				if (fontString.pow and not fontString.critScaled and not fontString.usesLibAnimate) then
 					local iconScale = NameplateSCT.db.profile.iconScale
 					local height = fontString.startHeight
 					if (elapsed < fontString.animatingDuration / 6) then
 						fontString:SetText(fontString.NSCTText)
 						local size = powSizing(elapsed, fontString.animatingDuration / 6, height / 2, height * 2, height)
 						fontString:SetTextHeight(size)
+						-- The shadow is a separate FontString and does not inherit the
+						-- SetTextHeight pop: resize it to the exact same ramp value or it
+						-- lags the number on crit/miss/dodge/parry pops. Only the font is
+						-- touched (no re-anchor / alpha / text churn per frame).
+						if useShadow then
+							sizeShadowToHeight(fontString, size)
+						end
 						if fontString.icon then
 							if MSQ and NameplateSCT.db.profile.enableMSQ then
 								fontString.icon.button:SetSize(size * iconScale, size * iconScale)
@@ -2525,7 +2660,9 @@ local function AnimationOnUpdate()
 						end
 					else
 						fontString.pow = nil
-						fontString:SetTextHeight(height)
+						-- Restore the FONT rather than pinning the measured height:
+						-- SetTextHeight would freeze the glyphs at the string's line box while
+						-- the shadow, sized from NSCTFontSize, keeps the font's own metrics.
 						fontString:SetFont(getFontPath(NameplateSCT.db.profile.font), fontString.NSCTFontSize,
 							NameplateSCT.db.profile.fontFlag)
 						applyShadow(fontString)
@@ -2540,11 +2677,11 @@ local function AnimationOnUpdate()
 					end
 				end
 
-				-- Crit shadow follows the pop: sync from the FontString's own scale (only
-				-- ever set from plain fractions by LibAnimate, so GetScale stays plain —
-				-- a secret scale would first have to be set from a secret value).
-				if fontString.critScaled and fontString.shadow and elapsed < duration * 0.3 then
-					fontString.shadow:SetScale(fontString:GetScale() or 1)
+				-- Keep the sibling shadow on the number's exact scale: LibAnimate drives it
+				-- for crit pops AND the zoom/bounce/jackpot/miss variants, and the legacy
+				-- height pop above changes size instead. Runs after both, same frame.
+				if useShadow then
+					syncShadow(fontString)
 				end
 
 				-- position
@@ -2601,7 +2738,7 @@ local function AnimationOnUpdate()
 						local direction = fontString.trajectoryDirection or 1
 						_, yOffset = verticalPath(elapsed, fontString.animatingDuration, fontString.distance)
 						xOffset = direction * math.sin(progress * math.pi * 2.5) * fontString.waveWidth *
-							(1 - progress * ANIMATION_WAVE_DECAY)
+							(1 - progress * ANIM_CONST.waveDecay)
 					elseif (fontString.animation == "classic") then
 						xOffset = fontString.classicLaneX or 0
 						yOffset = (fontString.classicLaneY or 0) +
@@ -2744,12 +2881,12 @@ function NameplateSCT:LayoutClassicGroup(anchorFrame, style, newFontString)
 			local newerElapsed = math.max(0, now - (newer.animatingStartTime or now))
 			local newerDur = math.max(newer.animatingDuration or 1, 0.05)
 			local newerY = (newer.classicLaneY or 0)
-				+ math.min(newerElapsed / newerDur, 1) * (math.min(100, math.max(10, newer.distance or self.db.profile.animations.classicDistance or ANIMATION_CLASSIC_DISTANCE)))
+				+ math.min(newerElapsed / newerDur, 1) * (math.min(100, math.max(10, newer.distance or self.db.profile.animations.classicDistance or ANIM_CONST.classicDistance)))
 
 			local currElapsed = math.max(0, now - (curr.animatingStartTime or now))
 			local currDur = math.max(curr.animatingDuration or 1, 0.05)
 			local currY = (curr.classicLaneY or 0)
-				+ math.min(currElapsed / currDur, 1) * (math.min(100, math.max(10, curr.distance or self.db.profile.animations.classicDistance or ANIMATION_CLASSIC_DISTANCE)))
+				+ math.min(currElapsed / currDur, 1) * (math.min(100, math.max(10, curr.distance or self.db.profile.animations.classicDistance or ANIM_CONST.classicDistance)))
 
 			if currY < newerY + minGap then
 				local newLaneY = (curr.classicLaneY or 0) + ((newerY + minGap) - currY)
@@ -2803,6 +2940,9 @@ function NameplateSCT:StartLibAnimate(fontString, animName, offsetX, offsetY, de
 	opts.delay = nil
 	opts.onFinished = nil
 	fontString.usesLibAnimate = true
+	-- LibAnimate applies the first keyframe synchronously; mirror it onto the shadow now so
+	-- the shadow never trails the number by one frame at spawn.
+	syncShadow(fontString)
 	return true
 end
 
@@ -2949,7 +3089,7 @@ function NameplateSCT:Animate(fontString, anchorFrame, duration, animation)
 	randomOffset.y[fontString] = jitterY
 
 	if (animation == "verticalUp") then
-		fontString.distance = math.min(200, math.max(20, self.db.profile.animations.verticalDistance or ANIMATION_VERTICAL_DISTANCE))
+		fontString.distance = math.min(200, math.max(20, self.db.profile.animations.verticalDistance or ANIM_CONST.verticalDistance))
 		if fontString.nsctKind == "miss" then
 			self:StartMissChain(fontString, "nsctVerticalUpMiss", baseX + jitterX, baseY + jitterY)
 		elseif self:StartLibAnimate(fontString, fontString.pow and "nsctVerticalUpCrit" or "nsctVerticalUp",
@@ -2957,7 +3097,7 @@ function NameplateSCT:Animate(fontString, anchorFrame, duration, animation)
 			self:ApplyCritPop(fontString)
 		end
 	elseif (animation == "verticalDown") then
-		fontString.distance = math.min(200, math.max(20, self.db.profile.animations.verticalDistance or ANIMATION_VERTICAL_DISTANCE))
+		fontString.distance = math.min(200, math.max(20, self.db.profile.animations.verticalDistance or ANIM_CONST.verticalDistance))
 		if fontString.nsctKind == "miss" then
 			self:StartMissChain(fontString, "nsctVerticalDownMiss", baseX + jitterX, baseY + jitterY)
 		elseif self:StartLibAnimate(fontString, fontString.pow and "nsctVerticalDownCrit" or "nsctVerticalDown",
@@ -2969,10 +3109,10 @@ function NameplateSCT:Animate(fontString, anchorFrame, duration, animation)
 		fontString.classicSpawnOrder = self.classicSpawnSeq
 		if animation == "classicnumbers" then
 			fontString.classicCrit = fontString.pow and true or false
-			fontString.distance = math.min(200, math.max(20, self.db.profile.animations.verticalDistance or ANIMATION_VERTICAL_DISTANCE))
+			fontString.distance = math.min(200, math.max(20, self.db.profile.animations.verticalDistance or ANIM_CONST.verticalDistance))
 		else
 			fontString.classicCrit = false
-			fontString.distance = math.min(100, math.max(10, self.db.profile.animations.classicDistance or ANIMATION_CLASSIC_DISTANCE))
+			fontString.distance = math.min(100, math.max(10, self.db.profile.animations.classicDistance or ANIM_CONST.classicDistance))
 		end
 
 		fontString.classicBaseX = baseX
@@ -3010,8 +3150,8 @@ function NameplateSCT:Animate(fontString, anchorFrame, duration, animation)
 			self:ApplyCritPop(fontString)
 		end
 	elseif (animation == "arc") then
-		fontString.distance = math.min(200, math.max(20, self.db.profile.animations.verticalDistance or ANIMATION_VERTICAL_DISTANCE))
-		fontString.arcSweep = math.min(120, math.max(0, self.db.profile.animations.arcSweep or ANIMATION_ARC_SWEEP))
+		fontString.distance = math.min(200, math.max(20, self.db.profile.animations.verticalDistance or ANIM_CONST.verticalDistance))
+		fontString.arcSweep = math.min(120, math.max(0, self.db.profile.animations.arcSweep or ANIM_CONST.arcSweep))
 		local arcBase = fontString.trajectoryDirection < 0 and "nsctArcLeft" or "nsctArcRight"
 		if fontString.nsctKind == "miss" then
 			self:StartMissChain(fontString, arcBase .. "Miss", baseX + jitterX, baseY + jitterY)
@@ -3020,8 +3160,8 @@ function NameplateSCT:Animate(fontString, anchorFrame, duration, animation)
 		end
 		-- Legacy trajectory in AnimationOnUpdate is fallback-only now (LibAnimate absent).
 	elseif (animation == "sway") then
-		fontString.distance = math.min(200, math.max(20, self.db.profile.animations.verticalDistance or ANIMATION_VERTICAL_DISTANCE))
-		fontString.swayWidth = math.min(80, math.max(0, self.db.profile.animations.swayWidth or ANIMATION_SWAY_WIDTH))
+		fontString.distance = math.min(200, math.max(20, self.db.profile.animations.verticalDistance or ANIM_CONST.verticalDistance))
+		fontString.swayWidth = math.min(80, math.max(0, self.db.profile.animations.swayWidth or ANIM_CONST.swayWidth))
 		local swayBase = fontString.trajectoryDirection < 0 and "nsctSwayLeft" or "nsctSwayRight"
 		if fontString.nsctKind == "miss" then
 			self:StartMissChain(fontString, swayBase .. "Miss", baseX + jitterX, baseY + jitterY)
@@ -3030,8 +3170,8 @@ function NameplateSCT:Animate(fontString, anchorFrame, duration, animation)
 		end
 		-- Legacy trajectory in AnimationOnUpdate is fallback-only now (LibAnimate absent).
 	elseif (animation == "wave") then
-		fontString.distance = math.min(200, math.max(20, self.db.profile.animations.verticalDistance or ANIMATION_VERTICAL_DISTANCE))
-		fontString.waveWidth = math.min(80, math.max(0, self.db.profile.animations.waveWidth or ANIMATION_WAVE_WIDTH))
+		fontString.distance = math.min(200, math.max(20, self.db.profile.animations.verticalDistance or ANIM_CONST.verticalDistance))
+		fontString.waveWidth = math.min(80, math.max(0, self.db.profile.animations.waveWidth or ANIM_CONST.waveWidth))
 		local waveBase = fontString.trajectoryDirection < 0 and "nsctWaveLeft" or "nsctWaveRight"
 		if fontString.nsctKind == "miss" then
 			self:StartMissChain(fontString, waveBase .. "Miss", baseX + jitterX, baseY + jitterY)
@@ -3040,7 +3180,7 @@ function NameplateSCT:Animate(fontString, anchorFrame, duration, animation)
 		end
 		-- Legacy trajectory in AnimationOnUpdate is fallback-only now (LibAnimate absent).
 	elseif (animation == "zoom") then
-		fontString.distance = math.min(200, math.max(20, self.db.profile.animations.verticalDistance or ANIMATION_VERTICAL_DISTANCE))
+		fontString.distance = math.min(200, math.max(20, self.db.profile.animations.verticalDistance or ANIM_CONST.verticalDistance))
 		if fontString.nsctKind == "miss" then
 			self:StartMissChain(fontString, "nsctZoomInMiss", baseX + jitterX, baseY + jitterY)
 		elseif self:StartLibAnimate(fontString, fontString.pow and "nsctZoomInCrit" or "nsctZoomIn",
@@ -3048,7 +3188,7 @@ function NameplateSCT:Animate(fontString, anchorFrame, duration, animation)
 			self:ApplyCritPop(fontString)
 		end
 	elseif (animation == "bounce") then
-		fontString.distance = math.min(200, math.max(20, self.db.profile.animations.verticalDistance or ANIMATION_VERTICAL_DISTANCE))
+		fontString.distance = math.min(200, math.max(20, self.db.profile.animations.verticalDistance or ANIM_CONST.verticalDistance))
 		if fontString.nsctKind == "miss" then
 			self:StartMissChain(fontString, "nsctBounceInMiss", baseX + jitterX, baseY + jitterY)
 		elseif self:StartLibAnimate(fontString, fontString.pow and "nsctBounceInCrit" or "nsctBounceIn",
@@ -3056,7 +3196,7 @@ function NameplateSCT:Animate(fontString, anchorFrame, duration, animation)
 			self:ApplyCritPop(fontString)
 		end
 	elseif (animation == "drift") then
-		fontString.distance = math.min(200, math.max(20, self.db.profile.animations.verticalDistance or ANIMATION_VERTICAL_DISTANCE))
+		fontString.distance = math.min(200, math.max(20, self.db.profile.animations.verticalDistance or ANIM_CONST.verticalDistance))
 		if fontString.nsctKind == "miss" then
 			self:StartMissChain(fontString, "nsctDriftUpMiss", baseX + jitterX, baseY + jitterY)
 		elseif self:StartLibAnimate(fontString, fontString.pow and "nsctDriftUpCrit" or "nsctDriftUp",
@@ -3064,7 +3204,7 @@ function NameplateSCT:Animate(fontString, anchorFrame, duration, animation)
 			self:ApplyCritPop(fontString)
 		end
 	elseif (animation == "shake") then
-		fontString.distance = math.min(200, math.max(20, self.db.profile.animations.verticalDistance or ANIMATION_VERTICAL_DISTANCE))
+		fontString.distance = math.min(200, math.max(20, self.db.profile.animations.verticalDistance or ANIM_CONST.verticalDistance))
 		if fontString.nsctKind == "miss" then
 			self:StartMissChain(fontString, "nsctShakeMiss", baseX + jitterX, baseY + jitterY)
 		elseif self:StartLibAnimate(fontString, fontString.pow and "nsctShakeCrit" or "nsctShake",
@@ -3072,7 +3212,7 @@ function NameplateSCT:Animate(fontString, anchorFrame, duration, animation)
 			self:ApplyCritPop(fontString)
 		end
 	elseif (animation == "jackpot") then
-		fontString.distance = math.min(200, math.max(20, self.db.profile.animations.verticalDistance or ANIMATION_VERTICAL_DISTANCE))
+		fontString.distance = math.min(200, math.max(20, self.db.profile.animations.verticalDistance or ANIM_CONST.verticalDistance))
 		if fontString.nsctKind == "miss" then
 			self:StartMissChain(fontString, "nsctJackpotMiss", baseX + jitterX, baseY + jitterY)
 		elseif self:StartLibAnimate(fontString, fontString.pow and "nsctJackpotCrit" or "nsctJackpot",
@@ -3085,17 +3225,17 @@ function NameplateSCT:Animate(fontString, anchorFrame, duration, animation)
 		-- cannot be bucketed without losing 50px+ of horizontal variance (see CHANGELOG).
 		-- Spread scales every fountain magnitude (1.0 = the shipped behaviour exactly).
 		local fountainSpread = math.min(2.5, math.max(0.25, self.db.profile.animations.fountainSpread or 1))
-		fontString.arcTop = math.random(ANIMATION_ARC_Y_TOP_MIN, ANIMATION_ARC_Y_TOP_MAX) * fountainSpread
-		fontString.arcBottom = -math.random(ANIMATION_ARC_Y_BOTTOM_MIN, ANIMATION_ARC_Y_BOTTOM_MAX) * fountainSpread
-		fontString.arcXDist = arcDirection * math.random(ANIMATION_ARC_X_MIN, ANIMATION_ARC_X_MAX) * fountainSpread
+		fontString.arcTop = math.random(ANIM_CONST.arcYTopMin, ANIM_CONST.arcYTopMax) * fountainSpread
+		fontString.arcBottom = -math.random(ANIM_CONST.arcYBottomMin, ANIM_CONST.arcYBottomMax) * fountainSpread
+		fontString.arcXDist = arcDirection * math.random(ANIM_CONST.arcXMin, ANIM_CONST.arcXMax) * fountainSpread
 
 		arcDirection = arcDirection * -1
 	elseif (animation == "rainfall") then
 		-- Fall centre is the leaf with the old spread (75 -> 50..100, exactly as before).
 		local rainfallFall = math.min(200, math.max(20, self.db.profile.animations.rainfallFall or 75))
 		fontString.distance = math.random(math.floor(rainfallFall * 2 / 3), math.ceil(rainfallFall * 4 / 3))
-		fontString.rainfallX = math.random(-ANIMATION_RAINFALL_X_MAX, ANIMATION_RAINFALL_X_MAX)
-		fontString.rainfallStartY = -math.random(ANIMATION_RAINFALL_Y_START_MIN, ANIMATION_RAINFALL_Y_START_MAX)
+		fontString.rainfallX = math.random(-ANIM_CONST.rainfallXMax, ANIM_CONST.rainfallXMax)
+		fontString.rainfallStartY = -math.random(ANIM_CONST.rainfallYStartMin, ANIM_CONST.rainfallYStartMax)
 		if fontString.nsctKind == "miss" then
 			self:StartMissChain(fontString, "nsctRainfallMiss",
 				baseX + fontString.rainfallX + jitterX, baseY + fontString.rainfallStartY + jitterY)
@@ -3332,482 +3472,134 @@ end
 -- alias of the same unit ("nameplate3", "target", ...): duplicates are collapsed on the
 -- resolved plate frame, and the (secret) amount is passed to the FontString untouched.
 
-local MISS_ACTIONS = {
-	ABSORB = true,
-	BLOCK = true,
-	BLOCK_REDUCED = true,
-	DEFLECT = true,
-	DODGE = true,
-	EVADE = true,
-	IMMUNE = true,
-	INTERRUPT = true,
-	MISS = true,
-	PARRY = true,
-	REFLECT = true,
-	RESIST = true,
+local ATTR_CONST = {
+	MISS_ACTIONS = {
+		ABSORB = true,
+		BLOCK = true,
+		BLOCK_REDUCED = true,
+		DEFLECT = true,
+		DODGE = true,
+		EVADE = true,
+		IMMUNE = true,
+		INTERRUPT = true,
+		MISS = true,
+		PARRY = true,
+		REFLECT = true,
+		RESIST = true,
+	},
+	HIT_ACTIONS = {
+		WOUND = true, SPELL = true, DAMAGE = true, RANGE = true, SWING = true, PERIODIC = true,
+	},
+	MODERN_DUPLICATE_WINDOW = 0.05,
+	ATTRIBUTION_WINDOW = 1.2,
+	-- Healing timing. A direct heal lands with the cast that produced it, so the strict window is a
+	-- few frames rather than the old 1.6 s — in a 40-man raid that window was five times the exposure
+	-- for no gain. The HoT tail cannot identify who healed the recipient (UNIT_COMBAT carries no
+	-- caster), so it admits about one number per HoT tick instead of every heal the recipient takes.
+	HEAL_WINDOW = {
+		CAST = 2.0,
+		STRICT_CAST = 0.8,
+		CHANNEL = 12.0,
+		HOT = 12.0,
+		HOT_GAP = 1.8,
+	},
+	DAMAGE_CAST_WINDOW = 2.0,
+	AOE_CAST_WINDOW = 1.8,
+	STRICT_AOE_CAST_WINDOW = 1.4,
+	GROUND_AOE_WINDOW = 8.0,
+	DAMAGE_CHANNEL_MAX = 12.0,
+	CAST_META_TTL = 15.0,
+	MAX_TRACKED_HEAL_RECIPIENTS = 16,
+	MAX_PENDING_DAMAGE_CASTS = 24,
+	AUTO_ATTACK_SPELL_ID = 6603,
+	AUTO_SHOT_SPELL_ID = 75,
+	DEFAULT_SWING_SPEED = 1.6,
+	STRICT_SWING_MIN_GAP = 0.55,
+	-- Swing timing, sized for a large group. Every window here is a moment where a hit that is not
+	-- yours can be admitted because the client reports the victim, not the attacker, so they are the
+	-- tightest values that still survive the swing stamp plus the server's damage confirmation.
+	-- PLAYER_SWING fires when your swing LEAVES (Blizzard_SwingTimer resets its bar on the event);
+	-- the WOUND that confirms it is server-side, so it lands one round trip plus frame delivery
+	-- after the stamp. Live Forever reports showed own hits still landing outside a 0.35 s
+	-- forward window (hundreds of "waiting for player swing" drops in one session), so PLAYER
+	-- is sized as a token lifetime rather than a latency guess: 0.9 s is still under the fastest
+	-- weapon period (~1 s), and stranger protection rests on one stamp authorising exactly one
+	-- number (consumed on admission) plus the plate pin — a stranger must consume the stamp and
+	-- beat your own hit to it. REVERSE covers the opposite dispatch skew: UNIT_COMBAT handed
+	-- over before the PLAYER_SWING that confirms it (engine ordering is not visible from Lua);
+	-- 0.35 s bounds how long a queued hit may wait for that stamp (longer would let the *next*
+	-- swing adopt a stranger's queued hit). The tight probe (0.05 s)
+	-- auto-restores after one fight (see SetSwingProbe) so it cannot silently eat a session.
+	--   EARLY/LATE  how far off your predicted beat a physical hit may land (the beat model is only
+	--               used while no PLAYER_SWING stamp is pending).
+	--   PLAYER      how long after your own PLAYER_SWING a physical hit still counts as that swing.
+	--   REVERSE     how long before your own PLAYER_SWING a deferred hit may still be confirmed by it.
+	--   PROC        how long the swing's on-hit procs may follow it — Windfury extra attacks, seal
+	--               damage and weapon enchant procs arrive with, or a tick after, your swing.
+	--   MAX_PROC_HITS  how many numbers one swing may produce; a Windfury proc is itself two extra
+	--               attacks, so the budget is exactly those two — a third number could only be a
+	--               stranger's proc landing in the same window.
+	-- An on-next-swing ability rides a swing and consumes it: NEXT_SWING_PENDING is how long a queued
+	-- ability can still be waiting for its swing, NEXT_SWING_LANDED how long the swing it consumed
+	-- stays associated with it. Cast and AoE windows are NOT in here: they cover projectile and channel
+	-- travel time, and shortening them would drop your own numbers. The heal timings live in
+	-- HEAL_WINDOW for the same reason.
+	SWING_WINDOW = {
+		EARLY = 0.10,
+		LATE = 0.25,
+		PLAYER = 0.9,
+		REVERSE = 0.35,
+		PROC = 0.10,
+		MAX_PROC_HITS = 2,
+		NEXT_SWING_PENDING = 3.6,
+		NEXT_SWING_LANDED = 0.35,
+	},
+	STRICT_PET_SWING_GAP = 0.75,
+	-- Which switch governs a UNIT_COMBAT hit, per action. The client reports one action per kind
+	-- of hit, so the same table also tells the animation pair apart.
+	DAMAGE_CATEGORY = {
+		SWING = "showMeleeDamage",
+		WOUND = "showMeleeDamage",
+		SPELL = "showSpellDamage",
+		DAMAGE = "showSpellDamage",
+		RANGE = "showRangedDamage",
+		PERIODIC = "showPeriodicDamage",
+	},
 }
 
-local HIT_ACTIONS = {
-	WOUND = true, SPELL = true, DAMAGE = true, RANGE = true, SWING = true, PERIODIC = true,
-}
-
-local MODERN_DUPLICATE_WINDOW = 0.05
-local ATTRIBUTION_WINDOW = 1.2
--- Healing timing. A direct heal lands with the cast that produced it, so the strict window is a
--- few frames rather than the old 1.6 s — in a 40-man raid that window was five times the exposure
--- for no gain. The HoT tail cannot identify who healed the recipient (UNIT_COMBAT carries no
--- caster), so it admits about one number per HoT tick instead of every heal the recipient takes.
-local HEAL_WINDOW = {
-	CAST = 2.0,
-	STRICT_CAST = 0.8,
-	CHANNEL = 12.0,
-	HOT = 12.0,
-	HOT_GAP = 1.8,
-}
-local DAMAGE_CAST_WINDOW = 2.0
-local AOE_CAST_WINDOW = 1.8
-local STRICT_AOE_CAST_WINDOW = 1.4
-local GROUND_AOE_WINDOW = 8.0
-local DAMAGE_CHANNEL_MAX = 12.0
-local CAST_META_TTL = 15.0
-local MAX_TRACKED_HEAL_RECIPIENTS = 16
-local MAX_PENDING_DAMAGE_CASTS = 24
-local AUTO_ATTACK_SPELL_ID = 6603
-local AUTO_SHOT_SPELL_ID = 75
-local DEFAULT_SWING_SPEED = 1.6
-local STRICT_SWING_MIN_GAP = 0.55
--- Swing timing, sized for a large group. Every window here is a moment where a hit that is not
--- yours can be admitted because the client reports the victim, not the attacker, so they are the
--- tightest values that still survive the swing stamp plus the server's damage confirmation.
--- PLAYER_SWING fires when your swing LEAVES (Blizzard_SwingTimer resets its bar on the event);
--- the WOUND that confirms it is server-side, so it lands one round trip plus frame delivery
--- after the stamp. Live Forever reports showed own hits still landing outside a 0.35 s
--- forward window (hundreds of "waiting for player swing" drops in one session), so PLAYER
--- is sized as a token lifetime rather than a latency guess: 0.9 s is still under the fastest
--- weapon period (~1 s), and stranger protection rests on one stamp authorising exactly one
--- number (consumed on admission) plus the plate pin — a stranger must consume the stamp and
--- beat your own hit to it. REVERSE covers the opposite dispatch skew: UNIT_COMBAT handed
--- over before the PLAYER_SWING that confirms it (engine ordering is not visible from Lua);
--- 0.35 s bounds how long a queued hit may wait for that stamp (longer would let the *next*
--- swing adopt a stranger's queued hit). The tight probe (0.05 s)
--- auto-restores after one fight (see SetSwingProbe) so it cannot silently eat a session.
---   EARLY/LATE  how far off your predicted beat a physical hit may land (the beat model is only
---               used while no PLAYER_SWING stamp is pending).
---   PLAYER      how long after your own PLAYER_SWING a physical hit still counts as that swing.
---   REVERSE     how long before your own PLAYER_SWING a deferred hit may still be confirmed by it.
---   PROC        how long the swing's on-hit procs may follow it — Windfury extra attacks, seal
---               damage and weapon enchant procs arrive with, or a tick after, your swing.
---   MAX_PROC_HITS  how many numbers one swing may produce; a Windfury proc is itself two extra
---               attacks, so the budget is exactly those two — a third number could only be a
---               stranger's proc landing in the same window.
--- An on-next-swing ability rides a swing and consumes it: NEXT_SWING_PENDING is how long a queued
--- ability can still be waiting for its swing, NEXT_SWING_LANDED how long the swing it consumed
--- stays associated with it. Cast and AoE windows are NOT in here: they cover projectile and channel
--- travel time, and shortening them would drop your own numbers. The heal timings live in
--- HEAL_WINDOW for the same reason.
-local SWING_WINDOW = {
-	EARLY = 0.10,
-	LATE = 0.25,
-	PLAYER = 0.9,
-	REVERSE = 0.35,
-	PROC = 0.10,
-	MAX_PROC_HITS = 2,
-	NEXT_SWING_PENDING = 3.6,
-	NEXT_SWING_LANDED = 0.35,
-}
-local STRICT_PET_SWING_GAP = 0.75
-
--- Auto-repeat attacks tracked as white swings / ranged auto-shots rather than abilities.
-local AUTO_REPEAT_SPELLS = {
-	[75] = true, -- Auto Shot
-	[2764] = true, -- Throw
-	[3018] = true, -- Shoot
-	[5019] = true, -- Shoot (Wand)
-	[6603] = true, -- Auto Attack
-}
-
--- Abilities that replace your next melee swing. While one of these is queued it rides a swing of
--- yours and becomes that swing, so the client's separate report of the swing carries no white
--- damage: the number belongs to the ability.
-local NEXT_SWING_ABILITIES = {
-	[78] = true, -- Heroic Strike
-	[284] = true, -- Heroic Strike (rank 2)
-	[285] = true, -- Heroic Strike (rank 3)
-	[845] = true, -- Cleave
-	[1495] = true, -- Mongoose Bite
-	[1608] = true, -- Heroic Strike (rank 4)
-	[2973] = true, -- Raptor Strike
-	[6807] = true, -- Maul
-	[6808] = true, -- Maul (rank 2)
-	[6809] = true, -- Maul (rank 3)
-	[7369] = true, -- Cleave (rank 2)
-	[8972] = true, -- Maul (rank 4)
-	[9745] = true, -- Maul (rank 5)
-	[9880] = true, -- Maul (rank 6)
-	[9881] = true, -- Maul (rank 7)
-	[11564] = true, -- Heroic Strike (rank 5)
-	[11565] = true, -- Heroic Strike (rank 6)
-	[11566] = true, -- Heroic Strike (rank 7)
-	[11567] = true, -- Heroic Strike (rank 8)
-	[11608] = true, -- Cleave (rank 3)
-	[11609] = true, -- Cleave (rank 4)
-	[11610] = true, -- Cleave (rank 5)
-	[14260] = true, -- Raptor Strike (rank 2)
-	[14261] = true, -- Raptor Strike (rank 3)
-	[14262] = true, -- Raptor Strike (rank 4)
-	[14263] = true, -- Raptor Strike (rank 5)
-	[14269] = true, -- Mongoose Bite (rank 2)
-	[14270] = true, -- Mongoose Bite (rank 3)
-	[14271] = true, -- Mongoose Bite (rank 4)
-	[20569] = true, -- Cleave (rank 6)
-	[25231] = true, -- Cleave (rank 7)
-	[25286] = true, -- Heroic Strike (rank 9)
-	[26996] = true, -- Maul (rank 8)
-	[27014] = true, -- Raptor Strike (rank 6)
-	[29707] = true, -- Heroic Strike (rank 10)
-	[30324] = true, -- Heroic Strike (rank 11)
-	[36916] = true, -- Mongoose Bite (rank 5)
-	[47449] = true, -- Heroic Strike (rank 12)
-	[47450] = true, -- Heroic Strike (rank 13)
-	[47519] = true, -- Cleave (rank 8)
-	[47520] = true, -- Cleave (rank 9)
-	[48479] = true, -- Maul (rank 9)
-	[48480] = true, -- Maul (rank 10)
-	[48995] = true, -- Raptor Strike (rank 7)
-	[48996] = true, -- Raptor Strike (rank 8)
-}
-
--- Helpful non-healing buffs, dispels, resurrections and utility spells that must never
--- open a healing attribution window just because IsSpellHelpful returns true.
-local NON_HEAL_HELPFUL_SPELLS = {
-	[130] = true, -- Slow Fall
-	[131] = true, -- Water Breathing
-	[467] = true, -- Thorns
-	[469] = true, -- Commanding Shout
-	[475] = true, -- Remove Curse
-	[527] = true, -- Purify / Dispel Magic
-	[528] = true, -- Dispel Magic / Cure Disease
-	[546] = true, -- Water Walking
-	[1022] = true, -- Blessing of Protection
-	[1044] = true, -- Blessing of Freedom
-	[1126] = true, -- Mark of the Wild
-	[1243] = true, -- Power Word: Fortitude
-	[1459] = true, -- Arcane Intellect
-	[2006] = true, -- Resurrection
-	[2008] = true, -- Ancestral Spirit
-	[3411] = true, -- Intervene
-	[3714] = true, -- Path of Frost
-	[4987] = true, -- Cleanse
-	[5118] = true, -- Aspect of the Cheetah
-	[5697] = true, -- Unending Breath
-	[6346] = true, -- Fear Ward
-	[6673] = true, -- Battle Shout
-	[6940] = true, -- Blessing of Sacrifice
-	[7328] = true, -- Redemption
-	[10060] = true, -- Power Infusion
-	[19574] = true, -- Bestial Wrath
-	[19740] = true, -- Blessing of Might
-	[19742] = true, -- Blessing of Wisdom
-	[20217] = true, -- Blessing of Kings
-	[20484] = true, -- Rebirth
-	[20707] = true, -- Soulstone
-	[21562] = true, -- Power Word: Fortitude (Raid)
-	[29166] = true, -- Innervate
-	[34477] = true, -- Misdirection
-	[50769] = true, -- Revive
-	[51886] = true, -- Cleanse Spirit
-	[61999] = true, -- Raise Ally
-	[115178] = true, -- Resuscitate
-	[115450] = true, -- Detox
-	[116849] = true, -- Life Cocoon
-}
-
--- Healing over time, ground-heal and passive-heal spells whose ticks continue past the initial cast.
-local HOT_HEAL_SPELLS = {
-	[139] = true, -- Renew
-	[724] = true, -- Lightwell
-	[740] = true, -- Tranquility
-	[774] = true, -- Rejuvenation
-	[974] = true, -- Earth Shield
-	[5394] = true, -- Healing Stream Totem
-	[8936] = true, -- Regrowth
-	[28880] = true, -- Gift of the Naaru
-	[33076] = true, -- Prayer of Mending
-	[33763] = true, -- Lifebloom
-	[48438] = true, -- Wild Growth
-	[51945] = true, -- Earthliving
-	[53563] = true, -- Beacon of Light
-	[59542] = true, -- Gift of the Naaru
-	[59543] = true, -- Gift of the Naaru
-	[59544] = true, -- Gift of the Naaru
-	[59545] = true, -- Gift of the Naaru
-	[59547] = true, -- Gift of the Naaru
-	[59548] = true, -- Gift of the Naaru
-	[61295] = true, -- Riptide
-	[64843] = true, -- Divine Hymn
-	[73920] = true, -- Healing Rain
-	[108280] = true, -- Healing Tide Totem
-	[115151] = true, -- Renewing Mist
-	[121093] = true, -- Gift of the Naaru
-	[124682] = true, -- Enveloping Mist
-	[145205] = true, -- Efflorescence
-	[355936] = true, -- Dream Breath
-	[364343] = true, -- Echo
-	[366155] = true, -- Reversion
-}
-
--- Self-centered heals that only ever heal the caster (or caster + pet for Exhilaration), so
--- they must not open a window that admits other players' heals on nearby allies.
-local SELF_ONLY_HEAL_SPELLS = {
-	[5512] = "self",       -- Create Healthstone
-	[6262] = "self",       -- Healthstone
-	[12975] = "self",      -- Last Stand
-	[19236] = "self",      -- Desperate Prayer
-	[22842] = "self",      -- Frenzied Regeneration
-	[34428] = "self",      -- Victory Rush
-	[49998] = "self",      -- Death Strike
-	[108238] = "self",     -- Renewal
-	[109304] = "self_or_pet", -- Exhilaration
-	[185311] = "self",     -- Crimson Vial
-	[202168] = "self",     -- Impending Victory
-	[234153] = "self",     -- Drain Life
-}
-
--- Multi-target, splash, beacon or totem heals that legitimately land on friendly units other
--- than a single explicit target.
-local AOE_HEAL_SPELLS = {
-	[596] = true, -- Prayer of Healing
-	[724] = true, -- Lightwell
-	[740] = true, -- Tranquility
-	[1064] = true, -- Chain Heal
-	[5394] = true, -- Healing Stream Totem
-	[15237] = true, -- Holy Nova
-	[15286] = true, -- Vampiric Embrace
-	[28880] = true, -- Gift of the Naaru
-	[33076] = true, -- Prayer of Mending
-	[34861] = true, -- Circle of Healing / Holy Word: Sanctify
-	[48438] = true, -- Wild Growth
-	[59542] = true, -- Gift of the Naaru
-	[59543] = true, -- Gift of the Naaru
-	[59544] = true, -- Gift of the Naaru
-	[59545] = true, -- Gift of the Naaru
-	[59547] = true, -- Gift of the Naaru
-	[59548] = true, -- Gift of the Naaru
-	[64843] = true, -- Divine Hymn
-	[73920] = true, -- Healing Rain
-	[85222] = true, -- Light of Dawn
-	[88685] = true, -- Holy Word: Sanctify
-	[98008] = true, -- Spirit Link Totem
-	[108280] = true, -- Healing Tide Totem
-	[110744] = true, -- Divine Star
-	[114165] = true, -- Holy Prism
-	[115310] = true, -- Revival
-	[120517] = true, -- Halo
-	[120644] = true, -- Halo
-	[121093] = true, -- Gift of the Naaru
-	[123986] = true, -- Chi Burst
-	[132157] = true, -- Holy Nova
-	[145205] = true, -- Efflorescence
-	[157153] = true, -- Cloudburst Totem
-	[191837] = true, -- Essence Font
-	[194509] = true, -- Power Word: Radiance
-	[196725] = true, -- Refreshing Jade Wind
-	[197995] = true, -- Wellspring
-	[207778] = true, -- Downpour
-	[323764] = true, -- Convoke the Spirits
-	[355913] = true, -- Emerald Blossom
-	[355936] = true, -- Dream Breath
-	[363534] = true, -- Rewind
-	[367226] = true, -- Spiritbloom
-	[391528] = true, -- Convoke the Spirits
-}
-
--- Spells that can deal damage even when the client also considers them helpful.
-local DUAL_USE_DAMAGE_SPELLS = {
-	[15237] = true, -- Holy Nova
-	[20473] = true, -- Holy Shock
-	[47540] = true, -- Penance
-	[110744] = true, -- Divine Star
-	[120644] = true, -- Halo
-	[132157] = true, -- Holy Nova
-	[194509] = true, -- Power Word: Radiance
-	[323764] = true, -- Convoke the Spirits
-	[391528] = true, -- Convoke the Spirits
-}
-
--- Multi-target, cleave, chain or placed AoE offensive spells that hit units other than the
--- current single target.
-local AOE_DAMAGE_SPELLS = {
-	[10] = true,  -- Blizzard
-	[120] = true, -- Cone of Cold
-	[421] = true, -- Chain Lightning
-	[779] = true, -- Swipe
-	[845] = true, -- Cleave
-	[1449] = true, -- Arcane Explosion
-	[1535] = true, -- Fire Nova
-	[1680] = true, -- Whirlwind
-	[1949] = true, -- Hellfire
-	[2120] = true, -- Flamestrike
-	[2643] = true, -- Multi-Shot
-	[3599] = true, -- Searing Totem
-	[5740] = true, -- Rain of Fire
-	[6343] = true, -- Thunder Clap
-	[8190] = true, -- Magma Totem
-	[11113] = true, -- Blast Wave
-	[12328] = true, -- Sweeping Strikes
-	[13813] = true, -- Explosive Trap
-	[13877] = true, -- Blade Flurry
-	[15237] = true, -- Holy Nova
-	[16914] = true, -- Hurricane
-	[20424] = true, -- Seals of Command / Hammer of the Righteous
-	[26573] = true, -- Consecration
-	[27243] = true, -- Seed of Corruption
-	[42223] = true, -- Rain of Fire
-	[43265] = true, -- Death and Decay
-	[46968] = true, -- Shockwave
-	[47897] = true, -- Shadowflame
-	[48045] = true, -- Mind Sear
-	[48505] = true, -- Starfall
-	[49184] = true, -- Howling Blast
-	[50842] = true, -- Pestilence
-	[51490] = true, -- Thunderstorm
-	[51723] = true, -- Fan of Knives
-	[53385] = true, -- Divine Storm
-	[53595] = true, -- Hammer of the Righteous
-	[61882] = true, -- Earthquake
-	[77758] = true, -- Thrash
-	[101546] = true, -- Spinning Crane Kick
-	[106785] = true, -- Swipe
-	[106830] = true, -- Thrash
-	[115181] = true, -- Breath of Fire
-	[121411] = true, -- Crimson Tempest
-	[132157] = true, -- Holy Nova
-	[152277] = true, -- Ravager
-	[152280] = true, -- Defile
-	[188443] = true, -- Chain Lightning
-	[190356] = true, -- Blizzard
-	[190411] = true, -- Whirlwind
-	[191034] = true, -- Starfall
-	[194386] = true, -- Volley
-	[196770] = true, -- Remorseless Winter
-	[198013] = true, -- Eye Beam
-	[213771] = true, -- Swipe
-	[228920] = true, -- Ravager
-	[257620] = true, -- Multi-Shot
-	[258920] = true, -- Immolation Aura
-	[260243] = true, -- Volley
-	[357208] = true, -- Fire Breath
-	[357210] = true, -- Deep Breath
-	[359073] = true, -- Eternity Surge
-}
-
--- Ground/totem AoE effects whose damage arrives over several seconds after the cast.
-local GROUND_AOE_DAMAGE_SPELLS = {
-	[10] = true,  -- Blizzard
-	[2120] = true, -- Flamestrike
-	[5740] = true, -- Rain of Fire
-	[8190] = true, -- Magma Totem
-	[13813] = true, -- Explosive Trap
-	[16914] = true, -- Hurricane
-	[26573] = true, -- Consecration
-	[42223] = true, -- Rain of Fire
-	[43265] = true, -- Death and Decay
-	[48505] = true, -- Starfall
-	[61882] = true, -- Earthquake
-	[152277] = true, -- Ravager
-	[152280] = true, -- Defile
-	[190356] = true, -- Blizzard
-	[191034] = true, -- Starfall
-	[194386] = true, -- Volley
-	[228920] = true, -- Ravager
-	[260243] = true, -- Volley
-}
-
--- Ground, self-centered, totem and dual-use healing spells whose IsSpellHelpful query may
--- return false on some clients because they do not take a friendly unit target directly.
-local HEAL_CAPABLE_SPELLS = {
-	[136] = true, -- Mend Pet
-	[596] = true, -- Prayer of Healing
-	[633] = true, -- Lay on Hands
-	[724] = true, -- Lightwell
-	[740] = true, -- Tranquility
-	[1064] = true, -- Chain Heal
-	[5394] = true, -- Healing Stream Totem
-	[15237] = true, -- Holy Nova
-	[19236] = true, -- Desperate Prayer
-	[22842] = true, -- Frenzied Regeneration
-	[28880] = true, -- Gift of the Naaru
-	[32546] = true, -- Binding Heal
-	[34861] = true, -- Circle of Healing / Holy Word: Sanctify
-	[48438] = true, -- Wild Growth
-	[59542] = true, -- Gift of the Naaru
-	[59543] = true, -- Gift of the Naaru
-	[59544] = true, -- Gift of the Naaru
-	[59545] = true, -- Gift of the Naaru
-	[59547] = true, -- Gift of the Naaru
-	[59548] = true, -- Gift of the Naaru
-	[64843] = true, -- Divine Hymn
-	[73920] = true, -- Healing Rain
-	[85222] = true, -- Light of Dawn
-	[85673] = true, -- Word of Glory
-	[88685] = true, -- Holy Word: Sanctify
-	[90361] = true, -- Spirit Mend
-	[98008] = true, -- Spirit Link Totem
-	[108280] = true, -- Healing Tide Totem
-	[109304] = true, -- Exhilaration
-	[110744] = true, -- Divine Star
-	[114165] = true, -- Holy Prism
-	[115310] = true, -- Revival
-	[120517] = true, -- Halo
-	[121093] = true, -- Gift of the Naaru
-	[123986] = true, -- Chi Burst
-	[145205] = true, -- Efflorescence
-	[157153] = true, -- Cloudburst Totem
-	[185311] = true, -- Crimson Vial
-	[191837] = true, -- Essence Font
-	[194509] = true, -- Power Word: Radiance
-	[196725] = true, -- Refreshing Jade Wind
-	[197721] = true, -- Flourish
-	[197995] = true, -- Wellspring
-	[207778] = true, -- Downpour
-	[323764] = true, -- Convoke the Spirits
-	[355913] = true, -- Emerald Blossom
-	[355936] = true, -- Dream Breath
-	[363534] = true, -- Rewind
-	[367226] = true, -- Spiritbloom
-	[391528] = true, -- Convoke the Spirits
-}
-
+-- Spell families and school masks live in Data/Spells.lua (NameplateSCT.spells); this file
+-- only reads them, keeping the main chunk under Lua 5.1's 200-local ceiling.
 local modernLastHit = {}
--- The last spell this addon attributed a hit to, as { id, at }: one table, because the main
--- chunk is at Lua 5.1's 200-local ceiling.
-local attributedSpell = {}
-local autoAttackMelee = false
-local autoAttackRanged = false
-
-local pendingCastMeta = {}
-local lastSentCast
-local activeHealChannel
-local lastHealCastTime, lastHealSpellID, lastHealPetOnly
-local lastHealSelfOnly, lastHealAoe, lastHealHitsLeft, lastHealCastMeta
-local recentHealRecipients = {}
-
-local pendingDamageMeta = {}
-local lastSentDamageCast
-local activeDamageChannel
-local pendingDamageCasts = {}
-local lastAutoFallbackAt = 0
-local lastPetFallbackAt = 0
--- When the player's own auto attack last left (PLAYER_SWING from C_SwingTimer). Anchors
--- on-hit procs and lag histograms; per-hand tokens live in swingCarry.stamps[0..2].
-local lastPlayerSwingAt = 0
+local attrState = {
+	-- The last spell this addon attributed a hit to, as { id, at }.
+	attributedSpell = {},
+	autoAttackMelee = false,
+	autoAttackRanged = false,
+	pendingCastMeta = {},
+	lastSentCast = nil,
+	activeHealChannel = nil,
+	lastHealCastTime = nil, lastHealSpellID = nil, lastHealPetOnly = nil,
+	lastHealSelfOnly = nil, lastHealAoe = nil, lastHealHitsLeft = nil, lastHealCastMeta = nil,
+	recentHealRecipients = {},
+	pendingDamageMeta = {},
+	lastSentDamageCast = nil,
+	activeDamageChannel = nil,
+	pendingDamageCasts = {},
+	-- Single-hit AoE plate cap: [spellID][hitKey] = expiry time (see aoePlateAllowed).
+	aoePlateHits = {},
+	lastAutoFallbackAt = 0,
+	lastPetFallbackAt = 0,
+	-- When the player's own auto attack last left (PLAYER_SWING from C_SwingTimer). Anchors
+	-- on-hit procs and lag histograms; per-hand tokens live in swingCarry.stamps[0..2].
+	lastPlayerSwingAt = 0,
+}
 -- What a single swing of yours carries beyond the swing itself: per-hand/type pending stamps
 -- (MainHand 0, OffHand 1, Ranged 2) pinned to the target plate at swing time, the on-hit procs
 -- admitted inside its window, the plates whose last swing was consumed by an on-next-swing
 -- ability (the client's own report of that swing is not a white hit and must not draw a number),
 -- and the FIFO queue of hits that arrived before their swing stamp (reverse-order delivery).
 -- The amount in a queued hit is stored by identity only, never inspected, and an entry lives
--- at most SWING_WINDOW.REVERSE seconds before the swing that confirms it.
+-- at most ATTR_CONST.SWING_WINDOW.REVERSE seconds before the swing that confirms it.
 local swingCarry = {
 	landedAt = {},
 	procHits = 0,
@@ -3819,22 +3611,23 @@ local swingCarry = {
 }
 
 local function clearAttributionState()
-	attributedSpell = {}
-	autoAttackMelee = false
-	autoAttackRanged = false
-	pendingCastMeta = {}
-	lastSentCast = nil
-	activeHealChannel = nil
-	lastHealCastTime, lastHealSpellID, lastHealPetOnly = nil, nil, nil
-	lastHealSelfOnly, lastHealAoe, lastHealHitsLeft, lastHealCastMeta = nil, nil, nil, nil
-	recentHealRecipients = {}
-	pendingDamageMeta = {}
-	lastSentDamageCast = nil
-	activeDamageChannel = nil
-	pendingDamageCasts = {}
-	lastAutoFallbackAt = 0
-	lastPetFallbackAt = 0
-	lastPlayerSwingAt = 0
+	attrState.attributedSpell = {}
+	attrState.autoAttackMelee = false
+	attrState.autoAttackRanged = false
+	attrState.pendingCastMeta = {}
+	attrState.lastSentCast = nil
+	attrState.activeHealChannel = nil
+	attrState.lastHealCastTime, attrState.lastHealSpellID, attrState.lastHealPetOnly = nil, nil, nil
+	attrState.lastHealSelfOnly, attrState.lastHealAoe, attrState.lastHealHitsLeft, attrState.lastHealCastMeta = nil, nil, nil, nil
+	attrState.recentHealRecipients = {}
+	attrState.pendingDamageMeta = {}
+	attrState.lastSentDamageCast = nil
+	attrState.activeDamageChannel = nil
+	attrState.pendingDamageCasts = {}
+	attrState.aoePlateHits = {}
+	attrState.lastAutoFallbackAt = 0
+	attrState.lastPetFallbackAt = 0
+	attrState.lastPlayerSwingAt = 0
 	swingCarry.landedAt = {}
 	swingCarry.procHits = 0
 	swingCarry.stamps = { [0] = 0, [1] = 0, [2] = 0 }
@@ -3982,10 +3775,10 @@ end
 
 ---@return boolean
 local function isAutoAttacking()
-	if autoAttackMelee or autoAttackRanged then
+	if attrState.autoAttackMelee or attrState.autoAttackRanged then
 		return true
 	end
-	return safeIsCurrentSpell(AUTO_ATTACK_SPELL_ID) or safeIsCurrentSpell(AUTO_SHOT_SPELL_ID)
+	return safeIsCurrentSpell(ATTR_CONST.AUTO_ATTACK_SPELL_ID) or safeIsCurrentSpell(ATTR_CONST.AUTO_SHOT_SPELL_ID)
 end
 
 ---@return number
@@ -4003,19 +3796,19 @@ local function strictSwingGap()
 				then
 					base = math.min(mainSpeed, offSpeed) * 0.5
 				end
-				return math.max(STRICT_SWING_MIN_GAP, math.min(2.2, base * 0.9))
+				return math.max(ATTR_CONST.STRICT_SWING_MIN_GAP, math.min(2.2, base * 0.9))
 			end
 		end
 	end
-	return math.max(STRICT_SWING_MIN_GAP, DEFAULT_SWING_SPEED * 0.9)
+	return math.max(ATTR_CONST.STRICT_SWING_MIN_GAP, ATTR_CONST.DEFAULT_SWING_SPEED * 0.9)
 end
 
 ---@param spellID any
 ---@return boolean
 local function isHealCapableSpell(spellID)
 	if not spellID or isSecretValue(spellID) or type(spellID) ~= "number" then return false end
-	if NON_HEAL_HELPFUL_SPELLS[spellID] then return false end
-	if HEAL_CAPABLE_SPELLS[spellID] or HOT_HEAL_SPELLS[spellID] then return true end
+	if spells.NON_HEAL_HELPFUL_SPELLS[spellID] then return false end
+	if spells.HEAL_CAPABLE_SPELLS[spellID] or spells.HOT_HEAL_SPELLS[spellID] then return true end
 	local helpfulFn = (C_Spell and C_Spell.IsSpellHelpful) or _G.IsHelpfulSpell
 	if type(helpfulFn) ~= "function" then return false end
 	local ok, helpful = pcall(helpfulFn, spellID)
@@ -4027,15 +3820,15 @@ end
 ---@return boolean
 local function isDamageCapableSpell(spellID)
 	if not spellID or isSecretValue(spellID) or type(spellID) ~= "number" then return false end
-	if DUAL_USE_DAMAGE_SPELLS[spellID]
-		or AOE_DAMAGE_SPELLS[spellID]
-		or GROUND_AOE_DAMAGE_SPELLS[spellID]
-		or AUTO_REPEAT_SPELLS[spellID]
-		or NEXT_SWING_ABILITIES[spellID]
+	if spells.DUAL_USE_DAMAGE_SPELLS[spellID]
+		or spells.AOE_DAMAGE_SPELLS[spellID]
+		or spells.GROUND_AOE_DAMAGE_SPELLS[spellID]
+		or spells.AUTO_REPEAT_SPELLS[spellID]
+		or spells.NEXT_SWING_ABILITIES[spellID]
 	then
 		return true
 	end
-	if NON_HEAL_HELPFUL_SPELLS[spellID] or HEAL_CAPABLE_SPELLS[spellID] or HOT_HEAL_SPELLS[spellID] then
+	if spells.NON_HEAL_HELPFUL_SPELLS[spellID] or spells.HEAL_CAPABLE_SPELLS[spellID] or spells.HOT_HEAL_SPELLS[spellID] then
 		return false
 	end
 	local harmfulFn = (C_Spell and C_Spell.IsSpellHarmful) or _G.IsHarmfulSpell
@@ -4053,8 +3846,8 @@ end
 ---@param isStrict boolean
 ---@return boolean
 local function isAoeDamageSpell(spellID, targetName, isStrict)
-	if AOE_DAMAGE_SPELLS[spellID] or GROUND_AOE_DAMAGE_SPELLS[spellID] then return true end
-	if AUTO_REPEAT_SPELLS[spellID] or isStrict then return false end
+	if spells.AOE_DAMAGE_SPELLS[spellID] or spells.GROUND_AOE_DAMAGE_SPELLS[spellID] then return true end
+	if spells.AUTO_REPEAT_SPELLS[spellID] or isStrict then return false end
 	-- The cast target can be a secret string on restricted clients. Only a plain,
 	-- readable empty name means "untargeted AoE"; an unreadable target is unknown,
 	-- never a reason to guess AoE (and never a value to compare with a string).
@@ -4177,27 +3970,27 @@ local function pruneTimedList(list, now, maxAge, extraInvalidFn)
 end
 
 local function pruneExpiredAttribution(now)
-	for guid, entry in pairs(pendingCastMeta) do
+	for guid, entry in pairs(attrState.pendingCastMeta) do
 		local age = now - (entry.time or 0)
-		if age < 0 or age > CAST_META_TTL then
-			pendingCastMeta[guid] = nil
+		if age < 0 or age > ATTR_CONST.CAST_META_TTL then
+			attrState.pendingCastMeta[guid] = nil
 		end
 	end
-	for guid, entry in pairs(pendingDamageMeta) do
+	for guid, entry in pairs(attrState.pendingDamageMeta) do
 		local age = now - (entry.time or 0)
-		if age < 0 or age > CAST_META_TTL then
-			pendingDamageMeta[guid] = nil
+		if age < 0 or age > ATTR_CONST.CAST_META_TTL then
+			attrState.pendingDamageMeta[guid] = nil
 		end
 	end
-	pruneTimedList(recentHealRecipients, now, HEAL_WINDOW.HOT)
-	pruneTimedList(pendingDamageCasts, now, GROUND_AOE_WINDOW, function(entry)
+	pruneTimedList(attrState.recentHealRecipients, now, ATTR_CONST.HEAL_WINDOW.HOT)
+	pruneTimedList(attrState.pendingDamageCasts, now, ATTR_CONST.GROUND_AOE_WINDOW, function(entry)
 		return (entry.hitsLeft or 0) <= 0
 	end)
 end
 
 local function recordHealRecipient(spellID, meta, castUnit, now)
 	local isPetCast = (spellID == 136 or castUnit == "pet")
-	local isHot = HOT_HEAL_SPELLS[spellID] == true
+	local isHot = spells.HOT_HEAL_SPELLS[spellID] == true
 	-- Only ongoing HoTs/petMend linger past the initial direct heal window; a direct single-target
 	-- heal must not leave its target open to attribute another healer's direct casts seconds later.
 	if not isHot and not isPetCast then return end
@@ -4208,8 +4001,8 @@ local function recordHealRecipient(spellID, meta, castUnit, now)
 	local isPet = (meta and meta.isPet) or isPetCast
 	if not plate and not name and not isPlayer and not isPet then return end
 
-	for i = 1, #recentHealRecipients do
-		local entry = recentHealRecipients[i]
+	for i = 1, #attrState.recentHealRecipients do
+		local entry = attrState.recentHealRecipients[i]
 		if (plate and entry.plate == plate)
 			or (isPlayer and entry.isPlayer)
 			or (isPet and entry.isPet)
@@ -4224,10 +4017,10 @@ local function recordHealRecipient(spellID, meta, castUnit, now)
 		end
 	end
 
-	if #recentHealRecipients >= MAX_TRACKED_HEAL_RECIPIENTS then
-		table.remove(recentHealRecipients, 1)
+	if #attrState.recentHealRecipients >= ATTR_CONST.MAX_TRACKED_HEAL_RECIPIENTS then
+		table.remove(attrState.recentHealRecipients, 1)
 	end
-	recentHealRecipients[#recentHealRecipients + 1] = {
+	attrState.recentHealRecipients[#attrState.recentHealRecipients + 1] = {
 		plate = plate,
 		name = name,
 		isPlayer = isPlayer,
@@ -4243,34 +4036,78 @@ local function takeCastMeta(pendingMap, lastSent, castGUID, spellID, now)
 	if castGUID then pendingMap[castGUID] = nil end
 	if not meta and lastSent then
 		local age = now - (lastSent.time or 0)
-		if lastSent.spellID == spellID and age >= 0 and age <= CAST_META_TTL then
+		if lastSent.spellID == spellID and age >= 0 and age <= ATTR_CONST.CAST_META_TTL then
 			meta = lastSent.meta
 		end
 	end
 	return meta
 end
 
-local function recordDamageCast(spellID, meta, castUnit, now)
-	local isAoe = (meta and meta.isAoe) or AOE_DAMAGE_SPELLS[spellID] or false
-	local isAuto = AUTO_REPEAT_SPELLS[spellID] == true
-	local window = DAMAGE_CAST_WINDOW
+---@param entry table
+---@param schoolMask any
+---@return boolean
+local function aoeSchoolMatches(entry, schoolMask)
+	local expected = entry.schoolMask
+	if not expected or expected == 0 then return true end
+	if type(schoolMask) ~= "number" or not canaccessvalue(schoolMask) or isSecretValue(schoolMask) then
+		-- A miss can carry schoolMask 0; an unreadable mask is not evidence against the hit.
+		return true
+	end
+	if schoolMask == 0 then return true end
+	return bit.band(schoolMask, expected) ~= 0
+end
+
+-- Single-hit AoE cap, keyed outside the cast entries by spell + plate with an expiry
+-- timestamp: a re-cast of the same spell inside the window must not reset the cap (the
+-- old per-entry plateHits table did exactly that). Ground, channel and multi-hit AoEs
+-- are exempt (singleHit is false on their entries).
+---@param entry table
+---@param hitKey any
+---@param now number
+---@return boolean
+local function aoePlateAllowed(entry, hitKey, now)
+	if not entry.singleHit then return true end
+	local bySpell = attrState.aoePlateHits[entry.spellID]
+	local expiry = bySpell and bySpell[hitKey]
+	return not (expiry ~= nil and expiry > now)
+end
+
+---@param entry table
+---@param hitKey any
+---@param now number
+---@param window number
+local function markAoePlateHit(entry, hitKey, now, window)
+	if not entry.singleHit then return end
+	local bySpell = attrState.aoePlateHits[entry.spellID]
+	if not bySpell then
+		bySpell = {}
+		attrState.aoePlateHits[entry.spellID] = bySpell
+	end
+	bySpell[hitKey] = now + (window or ATTR_CONST.AOE_CAST_WINDOW)
+end
+
+local function recordDamageCast(spellID, meta, castUnit, now, isChannel)
+	local isAoe = (meta and meta.isAoe) or spells.AOE_DAMAGE_SPELLS[spellID] or false
+	local isAuto = spells.AUTO_REPEAT_SPELLS[spellID] == true
+	local isGround = spells.GROUND_AOE_DAMAGE_SPELLS[spellID]
+	local window = ATTR_CONST.DAMAGE_CAST_WINDOW
 	local hitsLeft = 1
-	if GROUND_AOE_DAMAGE_SPELLS[spellID] then
+	if isGround then
 		isAoe = true
-		window = GROUND_AOE_WINDOW
+		window = ATTR_CONST.GROUND_AOE_WINDOW
 		hitsLeft = 40
 	elseif isAoe then
-		window = AOE_CAST_WINDOW
+		window = ATTR_CONST.AOE_CAST_WINDOW
 		hitsLeft = 24
 	elseif isAuto then
 		window = 1.5
 		hitsLeft = 1
 	end
 
-	if #pendingDamageCasts >= MAX_PENDING_DAMAGE_CASTS then
-		table.remove(pendingDamageCasts, 1)
+	if #attrState.pendingDamageCasts >= ATTR_CONST.MAX_PENDING_DAMAGE_CASTS then
+		table.remove(attrState.pendingDamageCasts, 1)
 	end
-	pendingDamageCasts[#pendingDamageCasts + 1] = {
+	attrState.pendingDamageCasts[#attrState.pendingDamageCasts + 1] = {
 		spellID = spellID,
 		time = now,
 		window = window,
@@ -4281,6 +4118,9 @@ local function recordDamageCast(spellID, meta, castUnit, now)
 		isTarget = (meta and meta.isTarget) or false,
 		isPet = (castUnit == "pet") or (meta and meta.isPetTarget or false),
 		name = meta and meta.name or nil,
+		schoolMask = isForever and spells.schoolMaskFor(spellID) or nil,
+		singleHit = (isAoe and not isChannel and not isGround
+			and not spells.AOE_MULTI_HIT_SPELLS[spellID]) or false,
 	}
 end
 
@@ -4299,17 +4139,17 @@ function NameplateSCT:ForgetUnitAttribution(unitID)
 		end
 	end
 
-	for _, meta in pairs(pendingCastMeta) do invalidateMeta(meta) end
-	for _, meta in pairs(pendingDamageMeta) do invalidateMeta(meta) end
-	if lastSentCast then invalidateMeta(lastSentCast.meta) end
-	if lastSentDamageCast then invalidateMeta(lastSentDamageCast.meta) end
-	invalidateMeta(lastHealCastMeta)
+	for _, meta in pairs(attrState.pendingCastMeta) do invalidateMeta(meta) end
+	for _, meta in pairs(attrState.pendingDamageMeta) do invalidateMeta(meta) end
+	if attrState.lastSentCast then invalidateMeta(attrState.lastSentCast.meta) end
+	if attrState.lastSentDamageCast then invalidateMeta(attrState.lastSentDamageCast.meta) end
+	invalidateMeta(attrState.lastHealCastMeta)
 
-	for i = #pendingDamageCasts, 1, -1 do
-		local entry = pendingDamageCasts[i]
+	for i = #attrState.pendingDamageCasts, 1, -1 do
+		local entry = attrState.pendingDamageCasts[i]
 		if (plate and entry.plate == plate) or (isTargetToken and entry.isTarget) then
 			if not entry.isAoe then
-				table.remove(pendingDamageCasts, i)
+				table.remove(attrState.pendingDamageCasts, i)
 			else
 				if plate and entry.plate == plate then entry.plate = nil end
 				if isTargetToken then entry.isTarget = false end
@@ -4318,20 +4158,20 @@ function NameplateSCT:ForgetUnitAttribution(unitID)
 	end
 
 	if plate then
-		for i = 1, #recentHealRecipients do
-			if recentHealRecipients[i].plate == plate then
-				recentHealRecipients[i].plate = nil
+		for i = 1, #attrState.recentHealRecipients do
+			if attrState.recentHealRecipients[i].plate == plate then
+				attrState.recentHealRecipients[i].plate = nil
 			end
 		end
 	end
 end
 
 function NameplateSCT:PLAYER_ENTER_COMBAT()
-	autoAttackMelee = true
+	attrState.autoAttackMelee = true
 end
 
 function NameplateSCT:PLAYER_LEAVE_COMBAT()
-	autoAttackMelee = false
+	attrState.autoAttackMelee = false
 end
 
 -- C_SwingTimer.PlayerSwing: the client reports YOUR own auto attack leaving, with the swing
@@ -4350,7 +4190,7 @@ function NameplateSCT:PLAYER_SWING(event, swingDuration, swingType)
 	-- The same moment anchors the on-hit procs that this swing may carry. Only this stamp counts:
 	-- the client's swing timer is the one signal that says the swing was YOURS, so a proc is never
 	-- admitted on the inferred beat alone.
-	lastPlayerSwingAt = now
+	attrState.lastPlayerSwingAt = now
 	-- Per-hand/per-type pending stamps so dual-wield (MainHand 0 + OffHand 1) and melee-weaving
 	-- (Ranged 2) never overwrite each other, and each stamp pins the target plate it swung at.
 	local targetPlate = getNamePlateForUnit("target")
@@ -4360,9 +4200,9 @@ function NameplateSCT:PLAYER_SWING(event, swingDuration, swingType)
 	swingCarry.seenSwing = true
 	swingCarry.procHits = 0
 	if kind == 2 then
-		autoAttackRanged = true
+		attrState.autoAttackRanged = true
 	else
-		autoAttackMelee = true
+		attrState.autoAttackMelee = true
 	end
 	local d = self.diagnostics
 	if d then d.swings = d.swings + 1 end
@@ -4382,7 +4222,7 @@ function NameplateSCT:PLAYER_SWING(event, swingDuration, swingType)
 			local kindMatches = pending.action == "WOUND"
 				or ((pending.action == "RANGE") == (kind == 2))
 			local plateMatches = (not targetPlate) or (not pending.plate) or (targetPlate == pending.plate)
-			if age < 0 or age > SWING_WINDOW.REVERSE then
+			if age < 0 or age > ATTR_CONST.SWING_WINDOW.REVERSE then
 				table.remove(queue, i)
 				local d = self.diagnostics
 				if d and age >= 0 then d.waitExpired = (d.waitExpired or 0) + 1 end
@@ -4414,22 +4254,22 @@ function NameplateSCT:SetSwingProbe(kind)
 		kind = "normal"
 	end
 	if kind == "tight" then
-		SWING_WINDOW.PLAYER, SWING_WINDOW.PROC = 0.05, 0.05
+		ATTR_CONST.SWING_WINDOW.PLAYER, ATTR_CONST.SWING_WINDOW.PROC = 0.05, 0.05
 		swingCarry.probeDeadline = now + 45
 	elseif kind == "normal" then
 		-- Shipping windows; unchanged by anything else in the addon.
-		SWING_WINDOW.PLAYER, SWING_WINDOW.PROC = 0.9, 0.10
+		ATTR_CONST.SWING_WINDOW.PLAYER, ATTR_CONST.SWING_WINDOW.PROC = 0.9, 0.10
 		swingCarry.probeDeadline = 0
 	end
-	return SWING_WINDOW.PLAYER
+	return ATTR_CONST.SWING_WINDOW.PLAYER
 end
 
 function NameplateSCT:START_AUTOREPEAT_SPELL()
-	autoAttackRanged = true
+	attrState.autoAttackRanged = true
 end
 
 function NameplateSCT:STOP_AUTOREPEAT_SPELL()
-	autoAttackRanged = false
+	attrState.autoAttackRanged = false
 end
 
 function NameplateSCT:PLAYER_TARGET_CHANGED()
@@ -4438,11 +4278,11 @@ function NameplateSCT:PLAYER_TARGET_CHANGED()
 end
 
 function NameplateSCT:PLAYER_REGEN_ENABLED()
-	autoAttackMelee = false
-	autoAttackRanged = false
+	attrState.autoAttackMelee = false
+	attrState.autoAttackRanged = false
 	-- Leaving combat ends the fight a tight swing probe was measuring; restore the
 	-- shipping window so the probe cannot outlive the fight it was for.
-	if SWING_WINDOW.PLAYER <= 0.06 then
+	if ATTR_CONST.SWING_WINDOW.PLAYER <= 0.06 then
 		self:SetSwingProbe("normal")
 	end
 end
@@ -4455,8 +4295,8 @@ function NameplateSCT:UNIT_SPELLCAST_FAILED(event, unit, castGUID)
 	if not event then return end
 	if unit ~= "player" and unit ~= "pet" then return end
 	if castGUID then
-		pendingCastMeta[castGUID] = nil
-		pendingDamageMeta[castGUID] = nil
+		attrState.pendingCastMeta[castGUID] = nil
+		attrState.pendingDamageMeta[castGUID] = nil
 	end
 end
 
@@ -4468,12 +4308,13 @@ function NameplateSCT:UNIT_SPELLCAST_SENT(event, unit, targetName, castGUID, spe
 	pruneExpiredAttribution(now)
 
 	local profile = self.db and self.db.profile
-	local isStrict = (not profile) or (profile.attributionMode ~= "balanced" and profile.attributionMode ~= "all")
+	local mode = effectiveAttributionMode(profile)
+	local isStrict = (mode ~= "balanced" and mode ~= "all")
 
 	if isHealCapableSpell(spellID) then
 		local meta = captureCastMeta(targetName, true)
-		if castGUID then pendingCastMeta[castGUID] = meta end
-		lastSentCast = { spellID = spellID, time = now, meta = meta }
+		if castGUID then attrState.pendingCastMeta[castGUID] = meta end
+		attrState.lastSentCast = { spellID = spellID, time = now, meta = meta }
 	end
 	if isDamageCapableSpell(spellID) then
 		local meta = captureCastMeta(targetName, false)
@@ -4481,8 +4322,8 @@ function NameplateSCT:UNIT_SPELLCAST_SENT(event, unit, targetName, castGUID, spe
 		-- unrecorded and is treated as unknown by the helper, not compared as a string.
 		meta.isAoe = isAoeDamageSpell(spellID, meta.rawTargetName, isStrict)
 		if unit == "pet" then meta.isPetTarget = true end
-		if castGUID then pendingDamageMeta[castGUID] = meta end
-		lastSentDamageCast = { spellID = spellID, time = now, meta = meta }
+		if castGUID then attrState.pendingDamageMeta[castGUID] = meta end
+		attrState.lastSentDamageCast = { spellID = spellID, time = now, meta = meta }
 	end
 end
 
@@ -4490,13 +4331,13 @@ function NameplateSCT:UNIT_SPELLCAST_START(event, unit, castGUID, spellID)
 	if not event then return end
 	if unit ~= "player" and unit ~= "pet" then return end
 	if not spellID or isSecretValue(spellID) then return end
-	if isHealCapableSpell(spellID) and castGUID and not pendingCastMeta[castGUID] then
-		pendingCastMeta[castGUID] = captureCastMeta(nil, true)
+	if isHealCapableSpell(spellID) and castGUID and not attrState.pendingCastMeta[castGUID] then
+		attrState.pendingCastMeta[castGUID] = captureCastMeta(nil, true)
 	end
-	if isDamageCapableSpell(spellID) and castGUID and not pendingDamageMeta[castGUID] then
+	if isDamageCapableSpell(spellID) and castGUID and not attrState.pendingDamageMeta[castGUID] then
 		local meta = captureCastMeta(nil, false)
-		meta.isAoe = AOE_DAMAGE_SPELLS[spellID] == true or GROUND_AOE_DAMAGE_SPELLS[spellID] == true
-		pendingDamageMeta[castGUID] = meta
+		meta.isAoe = spells.AOE_DAMAGE_SPELLS[spellID] == true or spells.GROUND_AOE_DAMAGE_SPELLS[spellID] == true
+		attrState.pendingDamageMeta[castGUID] = meta
 	end
 end
 
@@ -4508,46 +4349,48 @@ function NameplateSCT:UNIT_SPELLCAST_CHANNEL_START(event, unit, castGUID, spellI
 	pruneExpiredAttribution(now)
 
 	local profile = self.db and self.db.profile
-	local isStrict = (not profile) or (profile.attributionMode ~= "balanced" and profile.attributionMode ~= "all")
+	local mode = effectiveAttributionMode(profile)
+	local isStrict = (mode ~= "balanced" and mode ~= "all")
 
 	if isHealCapableSpell(spellID) then
-		local meta = takeCastMeta(pendingCastMeta, lastSentCast, castGUID, spellID, now) or captureCastMeta(nil, true)
-		local isAoeHeal = AOE_HEAL_SPELLS[spellID] == true or (not isStrict and not metaHasPinnedTarget(meta))
-		activeHealChannel = { spellID = spellID, castGUID = castGUID, startedAt = now, isAoe = isAoeHeal, meta = meta }
-		lastHealCastTime, lastHealSpellID = now, spellID
-		lastHealPetOnly = (spellID == 136 or unit == "pet")
-		lastHealSelfOnly = SELF_ONLY_HEAL_SPELLS[spellID]
-		lastHealAoe = isAoeHeal
-		lastHealHitsLeft = isAoeHeal and nil or 1
-		lastHealCastMeta = meta
+		local meta = takeCastMeta(attrState.pendingCastMeta, attrState.lastSentCast, castGUID, spellID, now) or captureCastMeta(nil, true)
+		local isAoeHeal = spells.AOE_HEAL_SPELLS[spellID] == true or (not isStrict and not metaHasPinnedTarget(meta))
+		attrState.activeHealChannel = { spellID = spellID, castGUID = castGUID, startedAt = now, isAoe = isAoeHeal, meta = meta }
+		attrState.lastHealCastTime, attrState.lastHealSpellID = now, spellID
+		attrState.lastHealPetOnly = (spellID == 136 or unit == "pet")
+		attrState.lastHealSelfOnly = spells.SELF_ONLY_HEAL_SPELLS[spellID]
+		attrState.lastHealAoe = isAoeHeal
+		attrState.lastHealHitsLeft = isAoeHeal and nil or 1
+		attrState.lastHealCastMeta = meta
 		recordHealRecipient(spellID, meta, unit, now)
 	end
 	if isDamageCapableSpell(spellID) then
-		local meta = takeCastMeta(pendingDamageMeta, lastSentDamageCast, castGUID, spellID, now)
+		local meta = takeCastMeta(attrState.pendingDamageMeta, attrState.lastSentDamageCast, castGUID, spellID, now)
 			or captureCastMeta(nil, false)
 		local isAoe = (meta and meta.isAoe)
-			or AOE_DAMAGE_SPELLS[spellID] == true
-			or GROUND_AOE_DAMAGE_SPELLS[spellID] == true
+			or spells.AOE_DAMAGE_SPELLS[spellID] == true
+			or spells.GROUND_AOE_DAMAGE_SPELLS[spellID] == true
 			or (not isStrict and not metaHasPinnedTarget(meta))
-		activeDamageChannel = {
+		attrState.activeDamageChannel = {
 			spellID = spellID,
 			castGUID = castGUID,
 			startedAt = now,
 			isAoe = isAoe,
 			meta = meta,
+			schoolMask = isForever and spells.schoolMaskFor(spellID) or nil,
 		}
-		recordDamageCast(spellID, meta, unit, now)
+		recordDamageCast(spellID, meta, unit, now, true)
 	end
 end
 
 function NameplateSCT:UNIT_SPELLCAST_CHANNEL_STOP(event, unit, castGUID, spellID)
 	if not event then return end
 	if unit ~= "player" and unit ~= "pet" then return end
-	if activeHealChannel and (not castGUID or activeHealChannel.castGUID == castGUID or activeHealChannel.spellID == spellID) then
-		activeHealChannel = nil
+	if attrState.activeHealChannel and (not castGUID or attrState.activeHealChannel.castGUID == castGUID or attrState.activeHealChannel.spellID == spellID) then
+		attrState.activeHealChannel = nil
 	end
-	if activeDamageChannel and (not castGUID or activeDamageChannel.castGUID == castGUID or activeDamageChannel.spellID == spellID) then
-		activeDamageChannel = nil
+	if attrState.activeDamageChannel and (not castGUID or attrState.activeDamageChannel.castGUID == castGUID or attrState.activeDamageChannel.spellID == spellID) then
+		attrState.activeDamageChannel = nil
 	end
 end
 
@@ -4556,26 +4399,27 @@ function NameplateSCT:UNIT_SPELLCAST_SUCCEEDED(event, unit, castGUID, spellID)
 	if unit ~= "player" and unit ~= "pet" then return end
 	if not spellID or isSecretValue(spellID) then return end
 	local now = GetTime()
-	attributedSpell = { id = spellID, at = now }
+	attrState.attributedSpell = { id = spellID, at = now }
 	pruneExpiredAttribution(now)
 
 	local profile = self.db and self.db.profile
-	local isStrict = (not profile) or (profile.attributionMode ~= "balanced" and profile.attributionMode ~= "all")
+	local mode = effectiveAttributionMode(profile)
+	local isStrict = (mode ~= "balanced" and mode ~= "all")
 
 	if isHealCapableSpell(spellID) then
-		local meta = takeCastMeta(pendingCastMeta, lastSentCast, castGUID, spellID, now)
-		local isAoeHeal = AOE_HEAL_SPELLS[spellID] == true
+		local meta = takeCastMeta(attrState.pendingCastMeta, attrState.lastSentCast, castGUID, spellID, now)
+		local isAoeHeal = spells.AOE_HEAL_SPELLS[spellID] == true
 			or (not isStrict and meta ~= nil and meta.rawTargetName == nil and not metaHasPinnedTarget(meta))
-		lastHealCastTime, lastHealSpellID = now, spellID
-		lastHealPetOnly = (spellID == 136 or unit == "pet")
-		lastHealSelfOnly = SELF_ONLY_HEAL_SPELLS[spellID]
-		lastHealAoe = isAoeHeal
-		lastHealHitsLeft = isAoeHeal and nil or 1
-		lastHealCastMeta = meta
+		attrState.lastHealCastTime, attrState.lastHealSpellID = now, spellID
+		attrState.lastHealPetOnly = (spellID == 136 or unit == "pet")
+		attrState.lastHealSelfOnly = spells.SELF_ONLY_HEAL_SPELLS[spellID]
+		attrState.lastHealAoe = isAoeHeal
+		attrState.lastHealHitsLeft = isAoeHeal and nil or 1
+		attrState.lastHealCastMeta = meta
 		recordHealRecipient(spellID, meta, unit, now)
 	end
 	if isDamageCapableSpell(spellID) then
-		local meta = takeCastMeta(pendingDamageMeta, lastSentDamageCast, castGUID, spellID, now)
+		local meta = takeCastMeta(attrState.pendingDamageMeta, attrState.lastSentDamageCast, castGUID, spellID, now)
 		recordDamageCast(spellID, meta, unit, now)
 	end
 end
@@ -4601,39 +4445,39 @@ local function isYourRecentHeal(unit, plate, isPlayer, onTarget, mode)
 	local unitName = (not isPlayerUnit) and safeUnitName(unit) or nil
 	local isPetUnit = (unit == "pet") or select(1, safeUnitIsUnit(unit, "pet")) or false
 
-	if activeHealChannel then
-		local age = now - activeHealChannel.startedAt
-		if age >= 0 and age <= HEAL_WINDOW.CHANNEL then
-			if (not isStrict and activeHealChannel.isAoe)
-				or (activeHealChannel.meta and unitMatchesMeta(unit, plate, isPlayerUnit, isPetUnit, unitName, isTargetUnit, activeHealChannel.meta, isStrict))
-				or (not isStrict and not metaHasPinnedTarget(activeHealChannel.meta))
+	if attrState.activeHealChannel then
+		local age = now - attrState.activeHealChannel.startedAt
+		if age >= 0 and age <= ATTR_CONST.HEAL_WINDOW.CHANNEL then
+			if (not isStrict and attrState.activeHealChannel.isAoe)
+				or (attrState.activeHealChannel.meta and unitMatchesMeta(unit, plate, isPlayerUnit, isPetUnit, unitName, isTargetUnit, attrState.activeHealChannel.meta, isStrict))
+				or (not isStrict and not metaHasPinnedTarget(attrState.activeHealChannel.meta))
 			then
-				return true, activeHealChannel.spellID
+				return true, attrState.activeHealChannel.spellID
 			end
 		else
-			activeHealChannel = nil
+			attrState.activeHealChannel = nil
 		end
 	end
 
-	if lastHealCastTime then
-		local age = now - lastHealCastTime
-		local castWindow = isStrict and HEAL_WINDOW.STRICT_CAST or HEAL_WINDOW.CAST
-		if age >= 0 and age <= castWindow and (lastHealHitsLeft == nil or lastHealHitsLeft > 0) then
+	if attrState.lastHealCastTime then
+		local age = now - attrState.lastHealCastTime
+		local castWindow = isStrict and ATTR_CONST.HEAL_WINDOW.STRICT_CAST or ATTR_CONST.HEAL_WINDOW.CAST
+		if age >= 0 and age <= castWindow and (attrState.lastHealHitsLeft == nil or attrState.lastHealHitsLeft > 0) then
 			local matched
-			if lastHealPetOnly then
+			if attrState.lastHealPetOnly then
 				-- A pet cast still needs an explicit cast-target pin in strict mode: the
 				-- victim being your pet does not identify who healed it.
 				matched = (not isStrict and isPetUnit)
-					or (isStrict and lastHealCastMeta ~= nil
-						and unitMatchesMeta(unit, plate, isPlayerUnit, isPetUnit, unitName, isTargetUnit, lastHealCastMeta, true))
-			elseif lastHealSelfOnly == "self" then
+					or (isStrict and attrState.lastHealCastMeta ~= nil
+						and unitMatchesMeta(unit, plate, isPlayerUnit, isPetUnit, unitName, isTargetUnit, attrState.lastHealCastMeta, true))
+			elseif attrState.lastHealSelfOnly == "self" then
 				matched = isPlayerUnit
-			elseif lastHealSelfOnly == "self_or_pet" then
+			elseif attrState.lastHealSelfOnly == "self_or_pet" then
 				matched = isPlayerUnit or isPetUnit
-			elseif lastHealAoe then
+			elseif attrState.lastHealAoe then
 				matched = not isStrict
-			elseif lastHealCastMeta and (isStrict or metaHasPinnedTarget(lastHealCastMeta)) then
-				matched = unitMatchesMeta(unit, plate, isPlayerUnit, isPetUnit, unitName, isTargetUnit, lastHealCastMeta,
+			elseif attrState.lastHealCastMeta and (isStrict or metaHasPinnedTarget(attrState.lastHealCastMeta)) then
+				matched = unitMatchesMeta(unit, plate, isPlayerUnit, isPetUnit, unitName, isTargetUnit, attrState.lastHealCastMeta,
 					isStrict)
 			else
 				-- No explicit cast-target pin (e.g. secret targetName). Strict fails closed
@@ -4642,18 +4486,18 @@ local function isYourRecentHeal(unit, plate, isPlayer, onTarget, mode)
 				matched = not isStrict
 			end
 			if matched then
-				if lastHealHitsLeft ~= nil then
-					lastHealHitsLeft = lastHealHitsLeft - 1
+				if attrState.lastHealHitsLeft ~= nil then
+					attrState.lastHealHitsLeft = attrState.lastHealHitsLeft - 1
 				end
-				return true, lastHealSpellID
+				return true, attrState.lastHealSpellID
 			end
 		end
 	end
 
-	for i = #recentHealRecipients, 1, -1 do
-		local entry = recentHealRecipients[i]
+	for i = #attrState.recentHealRecipients, 1, -1 do
+		local entry = attrState.recentHealRecipients[i]
 		local age = now - (entry.time or 0)
-		if age >= 0 and age <= HEAL_WINDOW.HOT then
+		if age >= 0 and age <= ATTR_CONST.HEAL_WINDOW.HOT then
 			if (entry.isPlayer and isPlayerUnit)
 				or (entry.plate and plate and entry.plate == plate)
 				or (entry.isPet and isPetUnit)
@@ -4662,7 +4506,7 @@ local function isYourRecentHeal(unit, plate, isPlayer, onTarget, mode)
 				-- The tail exists for your HoT's ticks, but a direct heal from another healer on the
 				-- same recipient looks identical. Strict admits one number per HoT tick interval;
 				-- anything faster is somebody else's heal spam on a shared target.
-				if isStrict and (now - (entry.lastDrawAt or 0)) < HEAL_WINDOW.HOT_GAP then
+				if isStrict and (now - (entry.lastDrawAt or 0)) < ATTR_CONST.HEAL_WINDOW.HOT_GAP then
 					return false, nil
 				end
 				entry.lastDrawAt = now
@@ -4691,7 +4535,7 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 			isTargetUnit = true
 		end
 	end
-	local mode = profile and profile.attributionMode or "strict"
+	local mode = effectiveAttributionMode(profile)
 	if safeUnitIsFriend(unit) then
 		return false, false, nil
 	end
@@ -4726,16 +4570,16 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 
 	-- Priority 1: Targeted offensive ability casts matching this unit (prefer non-auto casts first).
 	if action ~= "SWING" then
-		for i = #pendingDamageCasts, 1, -1 do
-			local entry = pendingDamageCasts[i]
+		for i = #attrState.pendingDamageCasts, 1, -1 do
+			local entry = attrState.pendingDamageCasts[i]
 			local age = now - (entry.time or 0)
 			if not entry.isAoe and not entry.isAutoAttack and (entry.hitsLeft or 0) > 0
 				and (not entry.isPet or allowPet)
-				and age >= 0 and age <= (entry.window or DAMAGE_CAST_WINDOW)
+				and age >= 0 and age <= (entry.window or ATTR_CONST.DAMAGE_CAST_WINDOW)
 				and unitMatchesMeta(unit, plate, false, isPetTarget, unitName, isTargetUnit, entry)
 			then
 				entry.hitsLeft = entry.hitsLeft - 1
-				if NEXT_SWING_ABILITIES[entry.spellID] then
+				if spells.NEXT_SWING_ABILITIES[entry.spellID] then
 					-- This ability rode a MainHand swing and consumed it. Remember where it landed
 					-- and clear the pending MainHand stamp so neither the converted swing report
 					-- nor another group member's swing can claim it (OffHand stamps stay intact).
@@ -4749,8 +4593,8 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 	end
 
 	-- Priority 1b: Explicit auto-repeat casts (Auto Shot 75 / Shoot wand 5019).
-	for i = #pendingDamageCasts, 1, -1 do
-		local entry = pendingDamageCasts[i]
+	for i = #attrState.pendingDamageCasts, 1, -1 do
+		local entry = attrState.pendingDamageCasts[i]
 		local age = now - (entry.time or 0)
 		if entry.isAutoAttack and (entry.hitsLeft or 0) > 0
 			and age >= 0 and age <= (entry.window or 1.5)
@@ -4784,32 +4628,48 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 		offTargetAllowed = isTargetUnit or isPetTarget or (not engagedKnown) or engaged or hasDot
 	end
 
-	if allowAoe and activeDamageChannel then
-		local age = now - activeDamageChannel.startedAt
-		if age >= 0 and age <= DAMAGE_CHANNEL_MAX then
-			if activeDamageChannel.isAoe then
-				if offTargetAllowed then
-					return true, false, activeDamageChannel.spellID
+	-- Set when an in-window AoE cast/channel was refused on school alone. Such a hit is not
+	-- your swing: Priority 4 must not admit it as a white hit (the pending-hit replay path
+	-- depends on this — a queued cross-school hit is replayed through UNIT_COMBAT and would
+	-- otherwise be confirmed by the stamp). Cleared once the matching cast expires.
+	local aoeSchoolRejected = false
+
+	if allowAoe and attrState.activeDamageChannel then
+		local age = now - attrState.activeDamageChannel.startedAt
+		if age >= 0 and age <= ATTR_CONST.DAMAGE_CHANNEL_MAX then
+			if attrState.activeDamageChannel.isAoe then
+				if offTargetAllowed and aoeSchoolMatches(attrState.activeDamageChannel, schoolMask) then
+					return true, false, attrState.activeDamageChannel.spellID
 				end
-			elseif activeDamageChannel.meta and unitMatchesMeta(unit, plate, false, isPetTarget, unitName, isTargetUnit, activeDamageChannel.meta) then
-				return true, false, activeDamageChannel.spellID
+				if offTargetAllowed
+					and not aoeSchoolMatches(attrState.activeDamageChannel, schoolMask) then
+					aoeSchoolRejected = true
+				end
+			elseif attrState.activeDamageChannel.meta and unitMatchesMeta(unit, plate, false, isPetTarget, unitName, isTargetUnit, attrState.activeDamageChannel.meta) then
+				return true, false, attrState.activeDamageChannel.spellID
 			end
 		else
-			activeDamageChannel = nil
+			attrState.activeDamageChannel = nil
 		end
 	end
 
 	if allowAoe then
-		local defaultAoeWindow = isStrict and STRICT_AOE_CAST_WINDOW or AOE_CAST_WINDOW
-		for i = #pendingDamageCasts, 1, -1 do
-			local entry = pendingDamageCasts[i]
+		local defaultAoeWindow = isStrict and ATTR_CONST.STRICT_AOE_CAST_WINDOW or ATTR_CONST.AOE_CAST_WINDOW
+		for i = #attrState.pendingDamageCasts, 1, -1 do
+			local entry = attrState.pendingDamageCasts[i]
 			local age = now - (entry.time or 0)
-			local capWindow = GROUND_AOE_DAMAGE_SPELLS[entry.spellID] and GROUND_AOE_WINDOW or defaultAoeWindow
+			local capWindow = spells.GROUND_AOE_DAMAGE_SPELLS[entry.spellID] and ATTR_CONST.GROUND_AOE_WINDOW or defaultAoeWindow
 			local window = math.min(entry.window or defaultAoeWindow, capWindow)
-			if entry.isAoe and (entry.hitsLeft or 0) > 0 and age >= 0 and age <= window then
-				if offTargetAllowed then
+			if entry.isAoe and (entry.hitsLeft or 0) > 0 and age >= 0 and age <= window
+				and offTargetAllowed
+			then
+				if aoeSchoolMatches(entry, schoolMask) and aoePlateAllowed(entry, hitKey, now) then
 					entry.hitsLeft = entry.hitsLeft - 1
+					markAoePlateHit(entry, hitKey, now, window)
 					return true, false, entry.spellID
+				end
+				if not aoeSchoolMatches(entry, schoolMask) then
+					aoeSchoolRejected = true
 				end
 			end
 		end
@@ -4830,7 +4690,7 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 	if rangedHit then
 		local ts = swingCarry.stamps[2] or 0
 		local sp = swingCarry.stampPlates[2]
-		if ts > 0 and (now - ts) >= 0 and (now - ts) <= SWING_WINDOW.PLAYER
+		if ts > 0 and (now - ts) >= 0 and (now - ts) <= ATTR_CONST.SWING_WINDOW.PLAYER
 			and (not sp or not plate or sp == plate)
 		then
 			matchedSwingKind, matchedSwingTs = 2, ts
@@ -4843,7 +4703,7 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 		for kind = 0, 2 do
 			local ts = swingCarry.stamps[kind] or 0
 			local sp = swingCarry.stampPlates[kind]
-			if ts > 0 and (now - ts) >= 0 and (now - ts) <= SWING_WINDOW.PLAYER
+			if ts > 0 and (now - ts) >= 0 and (now - ts) <= ATTR_CONST.SWING_WINDOW.PLAYER
 				and (not sp or not plate or sp == plate)
 			then
 				if not matchedSwingKind or ts < matchedSwingTs then
@@ -4852,7 +4712,7 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 			end
 		end
 	end
-	if isTargetUnit and (isAutoAttacking() or matchedSwingKind ~= nil) then
+	if isTargetUnit and not aoeSchoolRejected and (isAutoAttacking() or matchedSwingKind ~= nil) then
 		if isPhysical or action == "SWING" or action == "RANGE" then
 			-- An on-next-swing ability (Heroic Strike, Raptor Strike, Cleave, Maul, Mongoose Bite)
 			-- rides one of your MainHand swings and consumes it. Only block when no independent
@@ -4860,16 +4720,16 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 			if action ~= "RANGE" and not isMiss and matchedSwingKind ~= 1 then
 				local landed = swingCarry.landedAt[hitKey]
 				local converted = landed and (now - landed) >= 0
-					and (now - landed) <= SWING_WINDOW.NEXT_SWING_LANDED
+					and (now - landed) <= ATTR_CONST.SWING_WINDOW.NEXT_SWING_LANDED
 				if not converted then
-					for i = #pendingDamageCasts, 1, -1 do
-						local entry = pendingDamageCasts[i]
+					for i = #attrState.pendingDamageCasts, 1, -1 do
+						local entry = attrState.pendingDamageCasts[i]
 						local age = now - (entry.time or 0)
 						-- Only a charge that has not landed yet can be riding this swing; once it
 						-- has landed, the timestamp above covers the swing it consumed and the
 						-- next white swing is a real one again.
-						if NEXT_SWING_ABILITIES[entry.spellID] and (entry.hitsLeft or 0) > 0
-							and age >= 0 and age <= SWING_WINDOW.NEXT_SWING_PENDING
+						if spells.NEXT_SWING_ABILITIES[entry.spellID] and (entry.hitsLeft or 0) > 0
+							and age >= 0 and age <= ATTR_CONST.SWING_WINDOW.NEXT_SWING_PENDING
 							and unitMatchesMeta(unit, plate, false, isPetTarget, unitName, isTargetUnit, entry)
 						then
 							converted = true
@@ -4912,7 +4772,7 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 						if ts > newestStamp then newestStamp = ts end
 						local sp = swingCarry.stampPlates[kind]
 						local stampAge = now - ts
-						if ts > 0 and stampAge >= 0 and stampAge <= SWING_WINDOW.PLAYER
+						if ts > 0 and stampAge >= 0 and stampAge <= ATTR_CONST.SWING_WINDOW.PLAYER
 							and (not sp or not plate or sp == plate) then
 							hasFreshPlate = true
 							if not rangedHit or kind == 2 then
@@ -4928,7 +4788,7 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 						d.waitStale = (d.waitStale or 0) + 1
 					elseif hasFreshPlate then
 						d.waitKind = (d.waitKind or 0) + 1
-					elseif newestStamp > 0 and (now - newestStamp) <= SWING_WINDOW.PLAYER then
+					elseif newestStamp > 0 and (now - newestStamp) <= ATTR_CONST.SWING_WINDOW.PLAYER then
 						d.waitPlate = (d.waitPlate or 0) + 1
 					else
 						d.waitStale = (d.waitStale or 0) + 1
@@ -4955,7 +4815,7 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 				end
 				if outOfSwingRange then
 					swingReady = false
-				elseif lastAutoFallbackAt == 0 then
+				elseif attrState.lastAutoFallbackAt == 0 then
 					swingReady = true
 				else
 					-- Each UNIT_COMBAT hit is one swing, and your own swings are periodic, so the
@@ -4964,14 +4824,14 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 					-- refused individually; a much longer gap re-anchors the beat (target swap,
 					-- range, stun, disarmed) instead of silently accepting everything after it.
 					local period = strictSwingGap()
-					local since = now - lastAutoFallbackAt
-					swingReady = (since >= (period - SWING_WINDOW.EARLY) and since <= (period + SWING_WINDOW.LATE))
+					local since = now - attrState.lastAutoFallbackAt
+					swingReady = (since >= (period - ATTR_CONST.SWING_WINDOW.EARLY) and since <= (period + ATTR_CONST.SWING_WINDOW.LATE))
 						or (since >= (period * 2.5))
 				end
 			end
 			if swingReady then
-				lastAutoFallbackAt = now
-				local stampForLag = matchedSwingTs > 0 and matchedSwingTs or lastPlayerSwingAt
+				attrState.lastAutoFallbackAt = now
+				local stampForLag = matchedSwingTs > 0 and matchedSwingTs or attrState.lastPlayerSwingAt
 				local lag = now - stampForLag
 				if stampForLag > 0 and lag >= 0 and lag <= 1.0 then
 					local d = NameplateSCT.diagnostics
@@ -4995,12 +4855,12 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 				-- keeps the current-spell heuristic.
 				local autoSpell
 				if matchedSwingKind == 2 then
-					autoSpell = AUTO_SHOT_SPELL_ID
+					autoSpell = ATTR_CONST.AUTO_SHOT_SPELL_ID
 				elseif matchedSwingKind ~= nil then
-					autoSpell = AUTO_ATTACK_SPELL_ID
+					autoSpell = ATTR_CONST.AUTO_ATTACK_SPELL_ID
 				else
-					autoSpell = (autoAttackMelee or safeIsCurrentSpell(AUTO_ATTACK_SPELL_ID))
-						and AUTO_ATTACK_SPELL_ID or AUTO_SHOT_SPELL_ID
+					autoSpell = (attrState.autoAttackMelee or safeIsCurrentSpell(ATTR_CONST.AUTO_ATTACK_SPELL_ID))
+						and ATTR_CONST.AUTO_ATTACK_SPELL_ID or ATTR_CONST.AUTO_SHOT_SPELL_ID
 				end
 				return true, true, autoSpell
 			end
@@ -5016,11 +4876,11 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 		-- The only admissible moment is the one the client itself reported for YOUR swing
 		-- (C_SwingTimer PLAYER_SWING). The attack-speed beat is an inference and never opens this
 		-- window: a hit admitted here has to be vouched for by the client, not by a guess.
-		local since = now - lastPlayerSwingAt
+		local since = now - attrState.lastPlayerSwingAt
 		local isProcAction = (action ~= "PERIODIC") and (action ~= "RANGE") and (action ~= "SWING")
 		if isProcAction and (action == "SPELL" or not isPhysical)
-			and lastPlayerSwingAt > 0 and since >= 0 and since <= SWING_WINDOW.PROC
-			and swingCarry.procHits < SWING_WINDOW.MAX_PROC_HITS
+			and attrState.lastPlayerSwingAt > 0 and since >= 0 and since <= ATTR_CONST.SWING_WINDOW.PROC
+			and swingCarry.procHits < ATTR_CONST.SWING_WINDOW.MAX_PROC_HITS
 		then
 			swingCarry.procHits = swingCarry.procHits + 1
 			local d = NameplateSCT.diagnostics
@@ -5035,12 +4895,12 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 	-- victim being your pet's target does not prove the attacker was your pet, so strict mode
 	-- admits at most one per pet swing interval.
 	if isPetTarget and (isPhysical or isMiss) then
-		local petReady = (not isStrict) or (lastPetFallbackAt == 0)
+		local petReady = (not isStrict) or (attrState.lastPetFallbackAt == 0)
 		if not petReady then
 			-- The pet has no swing timer event of its own, so the honest interval is its attack
 			-- speed from the client: a fast pet is not throttled and a slow one cannot be flooded
-			-- by somebody else's hits on its target. STRICT_PET_SWING_GAP is the floor.
-			local petGap = STRICT_PET_SWING_GAP
+			-- by somebody else's hits on its target. ATTR_CONST.STRICT_PET_SWING_GAP is the floor.
+			local petGap = ATTR_CONST.STRICT_PET_SWING_GAP
 			local speedFn = _G.UnitAttackSpeed
 			if type(speedFn) == "function" then
 				local ok, petSpeed = pcall(speedFn, "pet")
@@ -5048,14 +4908,14 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 					if ok and not isSecretValue(petSpeed)
 						and type(petSpeed) == "number" and petSpeed > 0.2
 					then
-						petGap = math.max(STRICT_PET_SWING_GAP, math.min(2.2, petSpeed * 0.9))
+						petGap = math.max(ATTR_CONST.STRICT_PET_SWING_GAP, math.min(2.2, petSpeed * 0.9))
 					end
 				end
 			end
-			petReady = (now - lastPetFallbackAt) >= petGap
+			petReady = (now - attrState.lastPetFallbackAt) >= petGap
 		end
 		if petReady then
-			lastPetFallbackAt = now
+			attrState.lastPetFallbackAt = now
 			local d = NameplateSCT.diagnostics
 			if d then d.petAdmitted = (d.petAdmitted or 0) + 1 end
 			return true, false, nil
@@ -5066,6 +4926,13 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 		return true, false, nil
 	end
 
+	-- A school-rejected AoE hit must not queue as "waiting for player swing" either:
+	-- the replay in PLAYER_SWING would re-enter UNIT_COMBAT and, without this gate,
+	-- be confirmed by the stamp as a white hit.
+	if aoeSchoolRejected then
+		return false, false, nil
+	end
+
 	if waitingForSwing then
 		return false, false, nil, "waiting for player swing"
 	end
@@ -5074,26 +4941,16 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 end
 
 local function recentAttributedSpell()
-	if not attributedSpell.id or not attributedSpell.at then
+	if not attrState.attributedSpell.id or not attrState.attributedSpell.at then
 		return nil
 	end
-	local age = GetTime() - attributedSpell.at
-	if age < 0 or age > ATTRIBUTION_WINDOW then
+	local age = GetTime() - attrState.attributedSpell.at
+	if age < 0 or age > ATTR_CONST.ATTRIBUTION_WINDOW then
 		return nil
 	end
-	return attributedSpell.id
+	return attrState.attributedSpell.id
 end
 
--- Which switch governs a UNIT_COMBAT hit, per action. The client reports one action per kind
--- of hit, so the same table also tells the animation pair apart.
-local DAMAGE_CATEGORY = {
-	SWING = "showMeleeDamage",
-	WOUND = "showMeleeDamage",
-	SPELL = "showSpellDamage",
-	DAMAGE = "showSpellDamage",
-	RANGE = "showRangedDamage",
-	PERIODIC = "showPeriodicDamage",
-}
 
 --- Draw one heal on the unit that received it. Shared by both combat paths: the text, size,
 --- colour and animation of a heal do not depend on where the event came from.
@@ -5182,15 +5039,15 @@ function NameplateSCT:UNIT_COMBAT(event, unit, action, flagText, amount, schoolM
 
 	local isHeal = (action == "HEAL")
 	if action == "ENERGIZE" then return countDrop("resource gains are not drawn") end
-	local isMiss = MISS_ACTIONS[action] == true
-	if not isHeal and not isMiss and not HIT_ACTIONS[action] then return countDrop("unknown action") end
+	local isMiss = ATTR_CONST.MISS_ACTIONS[action] == true
+	if not isHeal and not isMiss and not ATTR_CONST.HIT_ACTIONS[action] then return countDrop("unknown action") end
 	if isHeal and not profile.showHealing then return countDrop("healing is off") end
 	if isMiss and not profile.showMisses then return countDrop("misses off") end
 
 	-- WOUND is every kind of damage at once, so its switch cannot be chosen before
 	-- attribution knows which stamp or cast produced the hit; the post-attribution
 	-- gate below applies the matching switch.
-	local category = (not isHeal and not isMiss and action ~= "WOUND") and DAMAGE_CATEGORY[action] or nil
+	local category = (not isHeal and not isMiss and action ~= "WOUND") and ATTR_CONST.DAMAGE_CATEGORY[action] or nil
 	if category and not self:IsHitCategoryEnabled(category) then return countDrop("that kind of damage is off") end
 
 	-- The client says whether the hit was a crit. Forever does not expose a combat log, but
@@ -5265,7 +5122,7 @@ function NameplateSCT:UNIT_COMBAT(event, unit, action, flagText, amount, schoolM
 	local now = GetTime()
 	local last = modernLastHit[key]
 	if last and last.action == action and last.unit ~= unit
-		and (now - last.time) <= MODERN_DUPLICATE_WINDOW
+		and (now - last.time) <= ATTR_CONST.MODERN_DUPLICATE_WINDOW
 	then
 		last.time = now
 		if d then d.duplicates = d.duplicates + 1 end
@@ -5277,7 +5134,7 @@ function NameplateSCT:UNIT_COMBAT(event, unit, action, flagText, amount, schoolM
 	local isAutoAttack = false
 	if isHeal then
 		local okHeal
-		okHeal, matchedHealSpellId = isYourRecentHeal(unit, plate, isPlayer, onTarget, profile.attributionMode)
+		okHeal, matchedHealSpellId = isYourRecentHeal(unit, plate, isPlayer, onTarget, effectiveAttributionMode(profile))
 		if not okHeal then
 			return countDrop("not your heal")
 		end
@@ -5289,7 +5146,7 @@ function NameplateSCT:UNIT_COMBAT(event, unit, action, flagText, amount, schoolM
 			if dropReason == "waiting for player swing" then
 				-- Queue (FIFO) for the stamp that confirms it. The amount is stored by
 				-- identity only — never tested, compared or formatted — and the entry
-				-- expires SWING_WINDOW.REVERSE after arrival, at the next swing.
+				-- expires ATTR_CONST.SWING_WINDOW.REVERSE after arrival, at the next swing.
 				local queue = swingCarry.pendingHits
 				if not queue then
 					queue = {}
@@ -5316,13 +5173,13 @@ function NameplateSCT:UNIT_COMBAT(event, unit, action, flagText, amount, schoolM
 	end
 
 	-- Post-attribution switch for WOUND (see the pre-gate): the stamp kind that admitted
-	-- the hit names its switch. Ranged auto-attacks carry AUTO_SHOT_SPELL_ID (75; likewise
-	-- the wand/throw auto-repeat ids), melee carries AUTO_ATTACK_SPELL_ID (6603), damage
+	-- the hit names its switch. Ranged auto-attacks carry ATTR_CONST.AUTO_SHOT_SPELL_ID (75; likewise
+	-- the wand/throw auto-repeat ids), melee carries ATTR_CONST.AUTO_ATTACK_SPELL_ID (6603), damage
 	-- you take is melee-gated as before, and a cast-admitted hit is spell damage.
 	if action == "WOUND" and not isHeal and not isMiss then
 		local woundCategory
 		if isAutoAttack then
-			woundCategory = (matchedDamageSpellId == AUTO_SHOT_SPELL_ID
+			woundCategory = (matchedDamageSpellId == ATTR_CONST.AUTO_SHOT_SPELL_ID
 				or matchedDamageSpellId == 5019 or matchedDamageSpellId == 3018
 				or matchedDamageSpellId == 2764) and "showRangedDamage" or "showMeleeDamage"
 		elseif isPlayer then
@@ -5576,7 +5433,7 @@ function NameplateSCT:DamageEvent(guid, spellName, amount, overkill, school, cri
 
 	-- shrink small hits
 	if not isSecretAmount and (self.db.profile.sizing.smallHits or self.db.profile.sizing.smallHitsHide) and not onPlayer then
-		if (not lastDamageEventTime or (lastDamageEventTime + SMALL_HIT_EXPIRY_WINDOW < GetTime())) then
+		if (not lastDamageEventTime or (lastDamageEventTime + ANIM_CONST.smallHitExpiryWindow < GetTime())) then
 			numDamageEvents = 0
 			runningAverageDamageEvents = 0
 		end
@@ -5585,8 +5442,8 @@ function NameplateSCT:DamageEvent(guid, spellName, amount, overkill, school, cri
 		numDamageEvents = numDamageEvents + 1
 		lastDamageEventTime = GetTime()
 
-		if ((not critFlag and amount < SMALL_HIT_MULTIPIER * runningAverageDamageEvents)
-				or (critFlag and amount / 2 < SMALL_HIT_MULTIPIER * runningAverageDamageEvents)) then
+		if ((not critFlag and amount < ANIM_CONST.smallHitMultiplier * runningAverageDamageEvents)
+				or (critFlag and amount / 2 < ANIM_CONST.smallHitMultiplier * runningAverageDamageEvents)) then
 			if self.db.profile.sizing.smallHitsHide then
 				-- skip this damage event, it's too small
 				return

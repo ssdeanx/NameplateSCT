@@ -2,9 +2,9 @@
 
 <p style="text-align:center;">**Your damage numbers, on the nameplate they actually landed on.**</p>
 
-<p style="text-align:center;">[![Version](https://img.shields.io/badge/version-1.78-FF8D01?style=for-the-badge)](CHANGELOG.md) [![License](https://img.shields.io/badge/license-MIT-3DA639?style=for-the-badge)](LICENSE) [![Lua](https://img.shields.io/badge/Lua-5.1-2C2D72?style=for-the-badge)](https://www.lua.org/) [![Clients](<https://img.shields.io/badge/WoW-Retail | Classic | Forever-4A90D9?style=for-the-badge>)](#-compatibility) [![Checks](<https://img.shields.io/badge/offline checks-688 passing-3DA639?style=for-the-badge>)](Tests/run.sh) [![Discord](<https://img.shields.io/badge/Discord-Join the server-5865F2?style=for-the-badge&logo=discord&logoColor=white>)](https://discord.gg/xJBnDmv59)</p>
+<p style="text-align:center;">[![Version](https://img.shields.io/badge/version-1.79-FF8D01?style=for-the-badge)](CHANGELOG.md) [![License](https://img.shields.io/badge/license-MIT-3DA639?style=for-the-badge)](LICENSE) [![Lua](https://img.shields.io/badge/Lua-5.1-2C2D72?style=for-the-badge)](https://www.lua.org/) [![Clients](<https://img.shields.io/badge/WoW-Retail | Classic | Forever-4A90D9?style=for-the-badge>)](#-compatibility) [![Checks](<https://img.shields.io/badge/offline checks-774 passing-3DA639?style=for-the-badge>)](Tests/run.sh) [![Discord](<https://img.shields.io/badge/Discord-Join the server-5865F2?style=for-the-badge&logo=discord&logoColor=white>)](https://discord.gg/xJBnDmv59)</p>
 
-**Version 1.78** · MIT · Lua 5.1 · Retail / Classic / Forever · 688 offline checks
+**Version 1.79** · MIT · Lua 5.1 · Retail / Classic / Forever · 774 offline checks
 
 ![NameplateSCT](https://media.forgecdn.net/attachments/2211/911/image-png.png)
 
@@ -45,7 +45,7 @@ plate — and an optional screen area for when you play without nameplates.
 
 🏷️ **Icons** — spell icons on the number, with Masque skinning if you use it — off by default.
 
-🎞️ **Animations** — nine styles, one per hit type.
+🎞️ **Animations** — fifteen styles, one per hit type.
 
 🚫 **Filters** — hide specific spells or NPCs, or allow only the listed ones.
 
@@ -53,7 +53,21 @@ plate — and an optional screen area for when you play without nameplates.
 
 🧹 **No clutter** — one self-contained addon; libraries are vendored, no external dependencies.
 
-## 🆕 What's new in 1.78
+## 🆕 What's new in 1.79
+
+Damage numbers now default to the straight Classic float, Forever spell data moves into its own file with complete ranks and school masks, AoE attribution checks school and caps single-hit AoEs per plate, and the Backup page is clickable again.
+
+- **Classic damage defaults (`NameplateSCT.lua`, `Options/Settings.lua`)** — ability hits, crits, auto attacks, auto attack crits, misses and on-you damage all default to the **Classic** preset's straight float; heals and heal crits keep **Vertical Up**. Existing profiles still on the old defaults move once, while custom animation choices are preserved.
+- **Forever spell data (`Data/Spells.lua`, `NameplateSCT.lua`)** — spell IDs and school bitmasks live in their own file, populated for WoW Forever (Camelot, build 1.60.1.71427): all player ranks, the missing Forever abilities (Wild Growth, Penance, Prayer of Mending, Fire Nova, Riptide, Volley, Frost Nova and more), corrected Sweeping Strikes (`12292`) and a lazy name fallback for unlisted ranks. The main chunk's top-level locals drop from 196 to 133.
+- **Off-target AoE restored (`NameplateSCT.lua`, `Options/Settings.lua`, `Locales/*.lua`)** — the Damage & heal filter now defaults to **Auto**: Balanced in solo / 5-man play so your off-target AoE shows, Strict in raids. Old `strict` defaults migrate once; manual Strict / Balanced / All overrides stay.
+- **Safer AoE attribution (`NameplateSCT.lua`, `Data/Spells.lua`)** — Forever AoE casts check the hit's `schoolMask` and single-hit AoEs are capped to one number per plate, while ground effects, channels and multi-hit spells keep ticking.
+- **Classic Anniversary verified (`NameplateSCT_TBC.toc`, `Data/Spells.lua`)** — checked against the local `origin/classic_anniversary` TBC 2.5.6 UI source: all spell APIs used by the new data file exist there, the TBC manifest targets interface `20506`, and the CLEU path is untouched.
+- **Backup and Filters pages fixed (`Options/Widgets.lua`, `Options/Settings.lua`)** — multiline text boxes are wrapped in native clipping ScrollFrames (`W.MultiLineBox`), so long blocks stay inside the field and the buttons below stay clickable.
+- **Dashboard layout polish (`Options/Settings.lua`, `Options/Widgets.lua`)** — aligned matching column headers, separated check-row label/status widths, full-width action buttons, a symmetric 4×4 preview grid, a footer status line that stops before the client label, wider select controls, and a scroll-clipped Copy details popup.
+- **All seven client TOCs report 1.79.** The in-game About page and sidebar read that metadata directly.
+- **Verification is current:** `wowlua_ls check .` passes with no errors or warnings, `luac5.1 -p` passes on all Lua files, and `bash Tests/run.sh` passes 774 checks.
+
+## 📋 Earlier in 1.78
 
 Full Chinese localisation with a bundled CJK font, a smarter settings search, core Russian/Korean terms, a dashboard palette resampled from the logo, and white auto-attacks enforced on.
 
@@ -148,7 +162,7 @@ auto attacks draw again.
 | Mists | 50504 | combat log |
 | Cataclysm | 40402 | combat log |
 | Wrath | 38002 | combat log |
-| TBC | 20506 | combat log |
+| TBC / Classic Anniversary | 20506 | combat log |
 | Vanilla | 11509 | combat log |
 
 On clients that hide the combat log, the addon automatically switches to `UNIT_COMBAT` and treats
@@ -256,8 +270,11 @@ The client's own shadow is a fixed 1 px copy. NameplateSCT draws its own.
 | Colour | hex | `000000` |
 
 With the defaults the shadow is the same 1 px black shadow the addon always had — turning it on
-changes nothing visually until you move a slider. The shadow fades with the number because both
-are animated together.
+changes nothing visually until you move a slider. The shadow is a second text region, so it is
+kept in lockstep with the number: it follows the number's size, scale and fade on the same frame,
+including the crit / miss / dodge / parry pop. That pop is carried by the number's scale
+keyframes (never by a second text-height animation), which is what keeps the two regions
+identical instead of drifting a frame or a few pixels apart.
 
 ## 🎨 Colours, fonts and icons
 
@@ -410,13 +427,13 @@ scaling, crit animations) are disabled on clients that hide the combat log, and 
 
 ### Which animation should I pick?
 
-Most players want **Fountain** for abilities and **Vertical Up** for crits, which is the default.
-**Classic** gives the straight, calm float of the old floating combat text; **Arc**, **Sway** and
-**Wave** add side movement to the rise.
+Damage defaults to **Classic**, the straight, calm float of the old floating combat text,
+and healing defaults to **Vertical Up**. **Fountain**, **Arc**, **Sway** and **Wave** add
+motion if you want more than the rise.
 
 ## 🧪 Quality
 
-🧪 **688 offline checks** drive real events through the combat path: event source, secret values,
+🧪 **774 offline checks** drive real events through the combat path: event source, secret values,
 de-duplication, misses, thresholds, off-target styling, the shadow, the preview, the settings
 audit and the window itself.
 
@@ -486,7 +503,7 @@ shadow, off-target styling, spell icons (Masque-skinned), filters and profiles.
 
 Four extra animation styles — Arc, Sway, Wave and Classic — on top of the original set.
 
-A three-gate offline verification suite: `wowlua_ls`, a 454-check Lua 5.1 runtime harness and
+A three-gate offline verification suite: `wowlua_ls`, a 774-check Lua 5.1 runtime harness and
 `luac5.1` syntax checks. `luacheck` is intentionally not used; `wowlua_ls` supplies the
 WoW-aware diagnostics.
 

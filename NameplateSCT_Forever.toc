@@ -1,5 +1,5 @@
 ## Interface: 16001
-## Version: 1.78
+## Version: 1.79
 ## Title: NameplateSCT
 ## Author: AcidBomb
 ## SavedVariables: NameplateSCTDB
@@ -17,5 +17,6 @@
 embeds.xml
 Locales\locale.xml
 NameplateSCT.lua
+Data\Spells.lua
 Options\Widgets.lua
 Options\Settings.lua

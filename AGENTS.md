@@ -3,7 +3,7 @@
 Orientation for any agent or automation session working in this repository.
 
 NameplateSCT — a World of Warcraft addon that draws scrolling combat text on nameplates or a
-screen area. Version 1.78. Read `CHANGELOG.md` first: its newest entry is the current state.
+screen area. Version 1.79. Read `CHANGELOG.md` first: its newest entry is the current state.
 
 ## 1. Verification workflow (LSP-first)
 
@@ -21,8 +21,8 @@ During implementation, use the language server as the fast inner loop:
 
 | Command | Proves | Expected |
 | :--- | :--- | :--- |
-| `wowlua_ls check .` | final whole-addon diagnostic pass | `No errors or warnings` (12 files, 47 library files skipped) |
-| `bash Tests/run.sh` | runtime behaviour | `688 checks, 0 failed` |
+| `wowlua_ls check .` | final whole-addon diagnostic pass | `No errors or warnings` (13 files, 50 library files skipped) |
+| `bash Tests/run.sh` | runtime behaviour | `774 checks, 0 failed` (plus `Tests/harness/classic_client_test.lua`) |
 | `luac5.1 -p <file>` | syntax per changed file, or all Lua files for release | silent |
 
 Run all three once the code is stable and before claiming a change works. `luacheck` is
@@ -55,7 +55,9 @@ wowlua_ls -h                      # all subcommands
 - `ignore` — skipped entirely. Currently `Tests/` (a lua5.1 harness, not game code),
   `Media/`, `.vscode/`, `.dsh-progress/`, `.git/`.
 - `flavors` — `retail`, `classic`, `classic_era`, `forever` are the only valid names (they map
-  to the WoW install folders). This addon targets all four.
+  to the WoW install folders). This addon targets all four. Classic Anniversary (TBC 2.5.6,
+  interface 20506) is covered by the `classic` family — its TOC is `NameplateSCT_TBC.toc`
+  with `## Interface: 20506` only (never add an older interface number).
 - `globals.write` — limited to the `SCHOOL_MASK_*` compatibility shim, the only globals the
   addon writes.
 - **Do not set `addonRoot`.** A `"."` value silently breaks resolution of the relative
@@ -69,6 +71,10 @@ wowlua_ls -h                      # all subcommands
 2. **Combat source is chosen by client family.** Forever (Camelot, interface 16001) and
    Midnight are restricted: `UNIT_COMBAT` is the only permitted number source and
    `COMBAT_LOG_EVENT_UNFILTERED` must never drive damage there. Era/TBC/Wrath/MoP use CLEU.
+   The restricted-path filter is `attributionMode`: `auto` (default — Balanced solo/5-man,
+   Strict in raids via `effectiveAttributionMode`), `strict`, `balanced`, `all`. Manual modes
+   always win over raid state; the group answer is cached 1 s and secret-guarded
+   (`IsInRaid`/`GetNumGroupMembers` are legacy globals — fall back to `UnitInRaid`).
 3. **Secret contract.** The `UNIT_COMBAT` amount is `SecretValue = true`: pass it to
    `FontString:SetText` by identity. No arithmetic, comparison, concatenation or
    `string.format`. `type(x) == "string"` is not a secrecy test. An amount is never cached —
@@ -81,7 +87,11 @@ wowlua_ls -h                      # all subcommands
 5. **Classic clients ship the secret predicates too** (`origin/classic`, `classic_era`,
    `classic_anniversary` all document them). They are pass-through: they answer "accessible"
    and "not secret" without caring about taint. Do not write "absent on classic" fallbacks —
-   they hide the guard from the analyzer and stop it proving the taint contract.
+   they hide the guard from the analyzer and stop it proving the taint contract. The same
+   holds for `C_Spell.GetSpellName` / `C_Spell.GetSpellInfo` (documented identically on
+   live/classic/era/anniversary/forever). `IsInRaid` and `GetNumGroupMembers` are legacy
+   globals documented on none of them but called by Blizzard UI on all five — always call
+   them through `pcall` with the documented `UnitInRaid` fallback, never bare.
 6. **Make helpers recognized guards instead of suppressing findings.** A helper that tests a
    secret value gets `@secret-guard <param> is-secret` (or `accessible` / `any-secret`) so the
    analyzer narrows through it; a context guard uses `@secret-clears` / `@secret-restriction-guard`
@@ -93,21 +103,28 @@ wowlua_ls -h                      # all subcommands
    plain fallback; never feed a measured value into arithmetic (`powSizing`).
 8. **The `defaults` table is the settings schema.** Every leaf must be reachable in
    `Options/Settings.lua`, and every key the render path reads must be declared. The harness
-   fails if either direction breaks.
+   fails if either direction breaks. Changed defaults need a one-time migration in
+   `applyDefaultChanges` recorded on the saved variable (`iconDefaultOff`,
+   `whiteDefaultOn`, `autoAttribution`, `classicDamageAnims`) — a profile that saved the old
+   default never picks the new one up on its own.
 9. **Settings live in `db.profile`.** Never reintroduce `db.global`; profiles and
    `AceDBOptions` only work in the profile namespace.
 10. **Hot paths never call restricted APIs per frame per number.** Cache the plain answer with
    a short TTL (see `fontStringTargetState` / `fontStringDeadState`).
 11. **Versioning:** bump all seven `NameplateSCT*.toc` files and add a `CHANGELOG.md` entry.
+   `NameplateSCT_TBC.toc` stays at `## Interface: 20506` (Classic Anniversary). Spell data
+   changes go in `Data/Spells.lua`, never back into the main chunk.
 
 ## 4. File map
 
 | Path | Responsibility |
 | :--- | :--- |
-| `NameplateSCT.lua` | DB defaults + migration, both combat paths, display, animation loop, filters, legacy AceConfig menu |
-| `Options/Widgets.lua` | brand palette `W.C`, painting, text, switch, slider, cycle row, edit box, scroll page |
-| `Options/Settings.lua` | the `/nsct` window: dashboard + seven pages, all writing `db.profile` |
-| `Tests/harness/unit_combat_test.lua` | stubs the client and drives real events through the registration table |
+| `NameplateSCT.lua` | DB defaults + migration, both combat paths, display, animation loop, filters, legacy AceConfig menu. Top-level locals live in `ANIM_CONST` / `ATTR_CONST` / `attrState` tables (133 slots), never as loose file locals. |
+| `Data/Spells.lua` | spell families, Forever ranks, school bitmasks (`spells.schoolMaskFor`) and multi-hit AoE set. Loaded after `NameplateSCT.lua` on every client; tables resolve unlisted IDs by spell name. |
+| `Options/Widgets.lua` | brand palette `W.C`, painting, text, switch, slider, cycle row, edit box, `W.MultiLineBox` (ScrollFrame-clipped multiline box), scroll page |
+| `Options/Settings.lua` | the `/nsct` window: dashboard + pages, all writing `db.profile` |
+| `Tests/harness/unit_combat_test.lua` | Forever stubs; drives real events through the registration table |
+| `Tests/harness/classic_client_test.lua` | Classic (unrestricted, CLEU) smoke test: load order, subscriptions, settings pages, spell-data nil safety |
 | `Media/` | bundled Source Sans 3 fonts (OFL) and UI textures; the logo (`logo.tga`/`logo.png`, must stay 32-bit type-2 TGA) lives at the repo root |
 | `Libs/` | vendored Ace3 + LibSharedMedia + LibEasing; declared as a `library` root |
 
@@ -141,8 +158,11 @@ applicable) → `DisplayText` (resolve plate or screen-area anchor) → `Animate
   colour, crit sizing and crit animations therefore work on Forever; they are not combat-log-only.
 - **The main chunk is on Lua 5.1's 200-local ceiling.** Adding three file-level locals in 1.73
   broke loading with `main function has more than 200 local variables` (the harness reports it at
-  its first `dofile`). New file-level state must be folded into an existing table — `swingCarry`,
-  `SWING_WINDOW`, `attributedSpell`, `randomOffset` were merged for exactly this reason.
+  its first `dofile`). As of 1.79 the main chunk uses 133 top-level local slots: animation
+  fallbacks live in `ANIM_CONST`, attribution timing/action constants in `ATTR_CONST`,
+  attribution state in `attrState`, spell tables on `NameplateSCT.spells` (`Data/Spells.lua`),
+  and swing state in `swingCarry`. New file-level state must be folded into one of those
+  tables; a new loose `local` costs a slot for the whole chunk.
 - `UNIT_COMBAT` carries no attacker, so attribution on the restricted path is made only from plain
   signals: your casts, your auras, threat, and `C_SwingTimer`'s `PLAYER_SWING`. Two rules in
   `isYourDamageOrMiss` are easy to weaken by accident: a strict white hit is admitted only while a
@@ -151,6 +171,18 @@ applicable) → `DisplayText` (resolve plate or screen-area anchor) → `Animate
   on-hit procs (Windfury, seals) inside the same stamp's window, and the converted-swing check
   refuses the swing a next-swing ability (`NEXT_SWING_ABILITIES`) consumed. A `UNIT_COMBAT` amount
   is secret, so no rule may test it — a zero is prevented structurally, never compared.
+- **Forever AoE attribution is school- and plate-aware (1.79).** `UNIT_COMBAT`'s `schoolMask`
+  is plain (not secret): AoE casts/channels store `spells.schoolMaskFor(spellID)` and refuse
+  readable non-zero disjoint masks with `bit.band` before spending a charge; `schoolMask == 0`
+  (misses) and unreadable masks always pass. Single-hit AoEs (not ground, channel, or in
+  `AOE_MULTI_HIT_SPELLS`) admit one hit per plate per cast via `entry.plateHits`. Same-school
+  simultaneous hits still cannot be split — `amount` is secret and projectile travel varies.
+- **Bare multiline `EditBox`es swallow clicks.** Use `W.MultiLineBox` (native `ScrollFrame` +
+  `SetScrollChild`, clipped) for any long-block field (Backup, filters, diagnostics popup).
+- **Dashboard geometry is measured, not guessed.** Preview cells are 217px + 10px gaps across
+  the 898px content width (4 columns × 4 rows); check rows split label/state widths and use
+  one-line verdicts; the footer status field is sized to stop before the client label. If a
+  label grows (new mode, longer hint), re-measure against `CONTENT_WIDTH` before shipping.
 - Blizzard's floating combat text is **not** gated by the per-category CVars on the modern
   clients. `CombatTextTypeInfo` declares `DAMAGE`, `DAMAGE_CRIT`, `SPELL_DAMAGE` and the `HEAL`
   entries with `show = 1` and **no `cvar`**, so writing `floatingCombatTextCombatDamage_v2`
