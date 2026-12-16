@@ -1183,13 +1183,17 @@ function NameplateSCT:SampledAnimationSpecs()
 
 	-- Miss hold variants: identical sampled/catalogue motion, alpha held at 1.0 (the
 	-- chain's fadeOut owns the terminal fade; the sampled InExpo curve is ~1 until late
-	-- anyway). Classic families are excluded by design (see Animate dispatch).
+	-- anyway). The old text-height pop is merged in as SCALE keyframes: a miss is
+	-- LibAnimate-driven, so the legacy SetTextHeight ramp cannot run on it as well (it
+	-- double-drives the number and the sibling shadow could never match both). Classic
+	-- families are excluded by design (see Animate dispatch).
 	for _, baseName in ipairs({ "nsctVerticalUp", "nsctVerticalDown", "nsctRainfall",
 		"nsctZoomIn", "nsctBounceIn",
 		"nsctDriftUp", "nsctShake", "nsctJackpot" }) do
 		local base = specs[baseName]
 		if base then
-			specs[baseName .. "Miss"] = definition(missVariant(base.keyframes), base.defaultDistance)
+			specs[baseName .. "Miss"] = definition(
+				self:CritPopKeyframes(missVariant(base.keyframes)), base.defaultDistance)
 		end
 	end
 
@@ -1453,6 +1457,14 @@ end
 -- amount is passed to both sinks by identity and never formatted - and takes its own size,
 -- distance, angle, colour and opacity. Exactly one shadow is ever drawn: while the custom
 -- one is on, the client's own offset copy is switched off.
+--
+-- The shadow is a sibling, not a child, so the number's SetScale (LibAnimate keyframes) and
+-- SetTextHeight (legacy pow pop) never reach it. It is kept in lockstep by two rules:
+--  * size: its font height is the number's current height * shadow.size (setHeight);
+--  * scale: its scale is the number's current scale (setScale) - or exactly the ratio the
+--    legacy pop is applying while the number is being scaled by height instead.
+-- Both are driven from the SAME value the number receives on the same frame, so the two
+-- can never drift a frame apart.
 ---@param fontString NameplateSCTFontString
 ---@param size number?
 local function applyShadow(fontString, size)
@@ -1463,6 +1475,7 @@ local function applyShadow(fontString, size)
 	if not profile.textShadow then
 		fontString:SetShadowOffset(0, 0)
 		shadow:SetAlpha(0)
+		shadow:SetScale(1)
 		return
 	end
 
@@ -1477,10 +1490,52 @@ local function applyShadow(fontString, size)
 	local red, green, blue = hexToRGB(profile.shadow.color or "000000")
 	shadow:SetTextColor(red, green, blue)
 	shadow:SetAlpha((fontString:GetAlpha() or 1) * (profile.shadow.alpha or 1))
+	-- Start from identity scale; the per-frame sync mirrors the number's animated scale.
+	shadow:SetScale(1)
 	shadow:ClearAllPoints()
 	shadow:SetPoint("CENTER", fontString, "CENTER",
 		distance * math.cos(angle), distance * math.sin(angle))
 	shadow:Show()
+end
+
+-- Resize the shadow to follow the number's current height. Called on the pow ramp with the
+-- exact height handed to FontString:SetTextHeight. It uses SetTextHeight too (not SetFont):
+-- a font size and a rendered string height are different units, and feeding the height to
+-- SetFont left the shadow slightly too big at the top of the ramp.
+---@param fontString NameplateSCTFontString
+---@param height number
+local function sizeShadowToHeight(fontString, height)
+	local shadow = fontString.shadow
+	if not shadow then return end
+	local profile = NameplateSCT.db.profile
+	if not profile.textShadow then return end
+	shadow:SetTextHeight(height * (profile.shadow.size or 1))
+end
+
+-- Mirror the number's animated scale and alpha onto its shadow. The shadow is a sibling,
+-- not a child, so it never inherits the number's SetScale. It is the single owner of the
+-- shadow's scale/alpha while a number animates: the per-frame sync and the synchronous
+-- post-start sync both go through here, so no other write can disagree with it.
+-- GetScale/GetAlpha are plain here: scale is only ever set from plain profile/keyframe
+-- fractions, never from a secret amount, and alpha is set from the same plain fractions.
+---@param fontString NameplateSCTFontString
+local function syncShadow(fontString)
+	local shadow = fontString.shadow
+	if not shadow then return end
+	local profile = NameplateSCT.db.profile
+	if not profile.textShadow then
+		shadow:SetScale(1)
+		shadow:SetAlpha(0)
+		return
+	end
+	local scale = fontString:GetScale() or 1
+	if canaccessvalue(scale) and not isSecretValue(scale) then
+		shadow:SetScale(scale)
+	end
+	local alpha = fontString:GetAlpha() or 1
+	if canaccessvalue(alpha) and not isSecretValue(alpha) then
+		shadow:SetAlpha(alpha * (profile.shadow.alpha or 1))
+	end
 end
 
 -- Exported for the settings window, which renders its own preview with the same rules.
@@ -1661,8 +1716,10 @@ local function recycleFontString(fontString)
 	fontString:SetShadowOffset(0, 0)
 	if fontString.shadow then
 		fontString.shadow:SetAlpha(0)
+		fontString.shadow:SetScale(1)
 		fontString.shadow:Hide()
 	end
+	fontString:SetScale(1)
 	fontString:ClearAllPoints()
 
 	table.insert(fontStringCache, fontString)
@@ -2508,7 +2565,6 @@ local function AnimationOnUpdate()
 		local useOffTarget = profile.useOffTargetAppearance
 		local offTargetAlpha = profile.offTargetFormatting.alpha
 		local useShadow = profile.textShadow
-		local shadowAlpha = profile.shadow.alpha or 1
 
 		for fontString, _ in pairs(animating) do
 			local duration = fontString.animatingDuration
@@ -2564,14 +2620,6 @@ local function AnimationOnUpdate()
 						frame:SetAlpha(startAlpha)
 						fontString.parentAlpha = startAlpha
 					end
-					if fontString.shadow then
-						if useShadow then
-							local fsAlpha = fontString:GetAlpha() or 1
-							fontString.shadow:SetAlpha(fsAlpha * shadowAlpha)
-						else
-							fontString.shadow:SetAlpha(0)
-						end
-					end
 				else
 					if fontString.animation == "classicnumbers" then
 						if elapsed / duration < 0.3 then
@@ -2584,25 +2632,25 @@ local function AnimationOnUpdate()
 					end
 					if alpha > 1 then alpha = 1 elseif alpha < 0 then alpha = 0 end -- avoid rare occurences of eg: 1.0003 from the Lib being used to set Alpha
 					fontString:SetAlpha(alpha)
-					if fontString.shadow then
-						-- The shadow fades with the text, never on its own.
-						if useShadow then
-							fontString.shadow:SetAlpha(alpha * shadowAlpha)
-						else
-							fontString.shadow:SetAlpha(0)
-						end
-					end
 				end
 
-				-- sizing (skipped when the LibAnimate crit variant already popped: scale
-				-- keyframes replaced the SetTextHeight curve, see CritPopKeyframes)
-				if (fontString.pow and not fontString.critScaled) then
+				-- sizing (skipped for every LibAnimate-driven number: its keyframes carry
+				-- the pop as scale, and running the SetTextHeight ramp as well would
+				-- double-drive the number and desync its sibling shadow)
+				if (fontString.pow and not fontString.critScaled and not fontString.usesLibAnimate) then
 					local iconScale = NameplateSCT.db.profile.iconScale
 					local height = fontString.startHeight
 					if (elapsed < fontString.animatingDuration / 6) then
 						fontString:SetText(fontString.NSCTText)
 						local size = powSizing(elapsed, fontString.animatingDuration / 6, height / 2, height * 2, height)
 						fontString:SetTextHeight(size)
+						-- The shadow is a separate FontString and does not inherit the
+						-- SetTextHeight pop: resize it to the exact same ramp value or it
+						-- lags the number on crit/miss/dodge/parry pops. Only the font is
+						-- touched (no re-anchor / alpha / text churn per frame).
+						if useShadow then
+							sizeShadowToHeight(fontString, size)
+						end
 						if fontString.icon then
 							if MSQ and NameplateSCT.db.profile.enableMSQ then
 								fontString.icon.button:SetSize(size * iconScale, size * iconScale)
@@ -2612,7 +2660,9 @@ local function AnimationOnUpdate()
 						end
 					else
 						fontString.pow = nil
-						fontString:SetTextHeight(height)
+						-- Restore the FONT rather than pinning the measured height:
+						-- SetTextHeight would freeze the glyphs at the string's line box while
+						-- the shadow, sized from NSCTFontSize, keeps the font's own metrics.
 						fontString:SetFont(getFontPath(NameplateSCT.db.profile.font), fontString.NSCTFontSize,
 							NameplateSCT.db.profile.fontFlag)
 						applyShadow(fontString)
@@ -2627,11 +2677,11 @@ local function AnimationOnUpdate()
 					end
 				end
 
-				-- Crit shadow follows the pop: sync from the FontString's own scale (only
-				-- ever set from plain fractions by LibAnimate, so GetScale stays plain —
-				-- a secret scale would first have to be set from a secret value).
-				if fontString.critScaled and fontString.shadow and elapsed < duration * 0.3 then
-					fontString.shadow:SetScale(fontString:GetScale() or 1)
+				-- Keep the sibling shadow on the number's exact scale: LibAnimate drives it
+				-- for crit pops AND the zoom/bounce/jackpot/miss variants, and the legacy
+				-- height pop above changes size instead. Runs after both, same frame.
+				if useShadow then
+					syncShadow(fontString)
 				end
 
 				-- position
@@ -2890,6 +2940,9 @@ function NameplateSCT:StartLibAnimate(fontString, animName, offsetX, offsetY, de
 	opts.delay = nil
 	opts.onFinished = nil
 	fontString.usesLibAnimate = true
+	-- LibAnimate applies the first keyframe synchronously; mirror it onto the shadow now so
+	-- the shadow never trails the number by one frame at spawn.
+	syncShadow(fontString)
 	return true
 end
 

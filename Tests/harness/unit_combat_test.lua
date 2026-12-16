@@ -4987,6 +4987,29 @@ end)()
 		and math.abs((critFs.shadow._scale or 1) - (critFs._scale or 1)) < 0.001 and (critFs._scale or 1) > 1.1,
 		"crit shadow scale follows the pop scale")
 
+	-- Miss/dodge/parry pop: a LibAnimate-driven miss carries the pop as SCALE
+	-- keyframes, never the legacy SetTextHeight ramp as well (double-driving the
+	-- number is what desynced its sibling shadow). The shadow mirrors the scale.
+	flushAll()
+	local popSavedShadow = NS.db.profile.textShadow
+	NS.db.profile.textShadow = true
+	local popT0 = _G.__now
+	NS:DisplayText(nil, "DODGE", 20, "verticalUp", nil, true, nil, "nameplate1", 1, 1, 1, "miss")
+	local popFs = _G.__lastNumberFontString
+	_G.__now = popT0 + 0.04
+	tickDriver()
+	pcall(finalTick, NS.frame)
+	ok(popFs and popFs.pow == true and popFs.usesLibAnimate,
+		"miss pop is LibAnimate-driven")
+	ok(popFs and popFs._textHeight == nil,
+		"miss pop never writes text height (legacy ramp skipped)")
+	ok(popFs and popFs.shadow and popFs.shadow._scale ~= nil and (popFs._scale or 1) > 1.1
+		and math.abs((popFs.shadow._scale or 1) - (popFs._scale or 1)) < 0.001,
+		"miss shadow scale mirrors the number's pop scale",
+		("shadow=%s number=%s"):format(tostring(popFs and popFs.shadow and popFs.shadow._scale),
+			tostring(popFs and popFs._scale)))
+	NS.db.profile.textShadow = popSavedShadow
+
 	-- C2: stagger ghost suppression — delayed classic spawn held at alpha 0 until its
 	-- delay elapses (driver does not reapply kf1 during delay; legacy loop holds 0).
 	flushAll()

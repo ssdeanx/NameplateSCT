@@ -2,9 +2,9 @@
 
 <p style="text-align:center;">**Your damage numbers, on the nameplate they actually landed on.**</p>
 
-<p style="text-align:center;">[![Version](https://img.shields.io/badge/version-1.79-FF8D01?style=for-the-badge)](CHANGELOG.md) [![License](https://img.shields.io/badge/license-MIT-3DA639?style=for-the-badge)](LICENSE) [![Lua](https://img.shields.io/badge/Lua-5.1-2C2D72?style=for-the-badge)](https://www.lua.org/) [![Clients](<https://img.shields.io/badge/WoW-Retail | Classic | Forever-4A90D9?style=for-the-badge>)](#-compatibility) [![Checks](<https://img.shields.io/badge/offline checks-771 passing-3DA639?style=for-the-badge>)](Tests/run.sh) [![Discord](<https://img.shields.io/badge/Discord-Join the server-5865F2?style=for-the-badge&logo=discord&logoColor=white>)](https://discord.gg/xJBnDmv59)</p>
+<p style="text-align:center;">[![Version](https://img.shields.io/badge/version-1.79-FF8D01?style=for-the-badge)](CHANGELOG.md) [![License](https://img.shields.io/badge/license-MIT-3DA639?style=for-the-badge)](LICENSE) [![Lua](https://img.shields.io/badge/Lua-5.1-2C2D72?style=for-the-badge)](https://www.lua.org/) [![Clients](<https://img.shields.io/badge/WoW-Retail | Classic | Forever-4A90D9?style=for-the-badge>)](#-compatibility) [![Checks](<https://img.shields.io/badge/offline checks-774 passing-3DA639?style=for-the-badge>)](Tests/run.sh) [![Discord](<https://img.shields.io/badge/Discord-Join the server-5865F2?style=for-the-badge&logo=discord&logoColor=white>)](https://discord.gg/xJBnDmv59)</p>
 
-**Version 1.79** · MIT · Lua 5.1 · Retail / Classic / Forever · 771 offline checks
+**Version 1.79** · MIT · Lua 5.1 · Retail / Classic / Forever · 774 offline checks
 
 ![NameplateSCT](https://media.forgecdn.net/attachments/2211/911/image-png.png)
 
@@ -65,7 +65,7 @@ Damage numbers now default to the straight Classic float, Forever spell data mov
 - **Backup and Filters pages fixed (`Options/Widgets.lua`, `Options/Settings.lua`)** — multiline text boxes are wrapped in native clipping ScrollFrames (`W.MultiLineBox`), so long blocks stay inside the field and the buttons below stay clickable.
 - **Dashboard layout polish (`Options/Settings.lua`, `Options/Widgets.lua`)** — aligned matching column headers, separated check-row label/status widths, full-width action buttons, a symmetric 4×4 preview grid, a footer status line that stops before the client label, wider select controls, and a scroll-clipped Copy details popup.
 - **All seven client TOCs report 1.79.** The in-game About page and sidebar read that metadata directly.
-- **Verification is current:** `wowlua_ls check .` passes with no errors or warnings, `luac5.1 -p` passes on all Lua files, and `bash Tests/run.sh` passes 771 checks.
+- **Verification is current:** `wowlua_ls check .` passes with no errors or warnings, `luac5.1 -p` passes on all Lua files, and `bash Tests/run.sh` passes 774 checks.
 
 ## 📋 Earlier in 1.78
 
@@ -270,8 +270,11 @@ The client's own shadow is a fixed 1 px copy. NameplateSCT draws its own.
 | Colour | hex | `000000` |
 
 With the defaults the shadow is the same 1 px black shadow the addon always had — turning it on
-changes nothing visually until you move a slider. The shadow fades with the number because both
-are animated together.
+changes nothing visually until you move a slider. The shadow is a second text region, so it is
+kept in lockstep with the number: it follows the number's size, scale and fade on the same frame,
+including the crit / miss / dodge / parry pop. That pop is carried by the number's scale
+keyframes (never by a second text-height animation), which is what keeps the two regions
+identical instead of drifting a frame or a few pixels apart.
 
 ## 🎨 Colours, fonts and icons
 
@@ -430,7 +433,7 @@ motion if you want more than the rise.
 
 ## 🧪 Quality
 
-🧪 **771 offline checks** drive real events through the combat path: event source, secret values,
+🧪 **774 offline checks** drive real events through the combat path: event source, secret values,
 de-duplication, misses, thresholds, off-target styling, the shadow, the preview, the settings
 audit and the window itself.
 
@@ -500,7 +503,7 @@ shadow, off-target styling, spell icons (Masque-skinned), filters and profiles.
 
 Four extra animation styles — Arc, Sway, Wave and Classic — on top of the original set.
 
-A three-gate offline verification suite: `wowlua_ls`, a 771-check Lua 5.1 runtime harness and
+A three-gate offline verification suite: `wowlua_ls`, a 774-check Lua 5.1 runtime harness and
 `luac5.1` syntax checks. `luacheck` is intentionally not used; `wowlua_ls` supplies the
 WoW-aware diagnostics.
 
