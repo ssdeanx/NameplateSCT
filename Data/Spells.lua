@@ -79,10 +79,20 @@ local function buildSpellTable(ids, names)
 	for i = 1, #names do nameLookup[names[i]] = true end
 	local lookup = {}
 	for i = 1, #ids do lookup[ids[i]] = true end
+	local localizedBuilt = false
 	setmetatable(lookup, {
 		__index = function(_, key)
 			local name = spellName(key)
-			if name then return nameLookup[name] end
+			if not name then return nil end
+			if nameLookup[name] then return true end
+			if not localizedBuilt then
+				localizedBuilt = true
+				for i = 1, #ids do
+					local localized = spellName(ids[i])
+					if localized then nameLookup[localized] = true end
+				end
+				if nameLookup[name] then return true end
+			end
 			return nil
 		end,
 	})
@@ -199,6 +209,7 @@ local HOT_HEAL_SPELLS_IDS = {
 	740, 8918, 9862, 9863, -- Tranquility
 	48438, 408120, 1238214, 1238215, -- Wild Growth
 	51945, -- other clients
+	136, 114158, -- Mend Pet, Light's Hammer
 }
 local HOT_HEAL_SPELLS_NAMES = {
 	"Beacon of Light", "Divine Hymn", "Dream Breath", "Earth Shield", "Earthliving", "Echo", "Efflorescence",
@@ -245,6 +256,7 @@ local AOE_HEAL_SPELLS_IDS = {
 	197995, -- Wellspring
 	48438, 408120, 1238214, 1238215, -- Wild Growth
 	88685, 157153, 191837, -- other clients
+	114158, 122121, 375576, 388193, -- Light's Hammer, Divine Star, Divine Toll, Jadefire Stomp
 }
 local AOE_HEAL_SPELLS_NAMES = {
 	"Chain Heal", "Chi Burst", "Circle of Healing", "Cloudburst Totem", "Convoke the Spirits", "Divine Hymn",
@@ -260,13 +272,14 @@ spells.AOE_HEAL_SPELLS = buildSpellTable(AOE_HEAL_SPELLS_IDS, AOE_HEAL_SPELLS_NA
 -- DUAL_USE_DAMAGE_SPELLS (43 IDs, 8 families)
 local DUAL_USE_DAMAGE_SPELLS_IDS = {
 	323764, 391528, -- Convoke the Spirits
-	110744, -- Divine Star
+	110744, 122121, -- Divine Star
 	407778, 407784, -- Divine Storm
-	120644, -- Halo
+	120517, 120644, -- Halo
 	15237, 15430, 15431, 23455, 23458, 23459, 27799, 27800, 27801, 27803, 27804, 27805, 132157, -- Holy Nova
 	20473, 20929, 20930, 25902, 25903, 25911, 25912, 25913, 25914, 1311606, -- Holy Shock
 	47540, 402174, 402284, 402289, 1240720, 1240721, 1240723, 1240724, 1240727, 1240730, 1316991, 1316993, 1316995, -- Penance
 	194509, -- Power Word: Radiance
+	114158, 375576, 388193, -- Light's Hammer, Divine Toll, Jadefire Stomp
 }
 local DUAL_USE_DAMAGE_SPELLS_NAMES = {
 	"Holy Nova", "Holy Shock", "Penance", "Divine Star", "Halo", "Power Word: Radiance", "Convoke the Spirits",
@@ -337,6 +350,15 @@ local AOE_DAMAGE_SPELLS_IDS = {
 	1510, 14294, 14295, 260243, -- Volley
 	1680, 190411, -- Whirlwind
 	47897, 48505, 121411, 152277, 194386, -- other clients
+	-- Classic/Wrath/Retail AoE & cleave IDs (direct numeric match across all locales)
+	1122, 6572, 13795, 20230, 30283, 31661, 31935, 44425, 44457, 46924, 48721, 51690, 53301, 53600, 55050, 62078,
+	84714, 93402, 105174, 110744, 113656, 114074, 114158, 116847, 118000, 120360, 120517, 120644, 121253, 122121,
+	152108, 152175, 152279, 153561, 153595, 153626, 157980, 157997, 185123, 187708, 187874, 188499, 189110, 192222,
+	194153, 194844, 194913, 195072, 196277, 197214, 197835, 198034, 202028, 202770, 203415, 204019, 204066, 204157,
+	204596, 205385, 206930, 207230, 207317, 210152, 212084, 212431, 212436, 227847, 228260, 228477, 247454, 255937,
+	257541, 258860, 259495, 267171, 267211, 274283, 278350, 279302, 280719, 285381, 319175, 325153, 342817, 343721,
+	357211, 362969, 368847, 370965, 375576, 376079, 382440, 383269, 384318, 385059, 386931, 386997, 387174, 388193,
+	389810, 390163, 392983, 395160, 396286, 400254, 403631, 436358, 452201,
 }
 local AOE_DAMAGE_SPELLS_NAMES = {
 	"Arcane Explosion", "Blade Dance", "Blade Flurry", "Blast Wave", "Blizzard", "Blood Boil", "Breath of Fire",
@@ -369,6 +391,7 @@ local GROUND_AOE_DAMAGE_SPELLS_IDS = {
 	191034, 439748, 439753, 439756, -- Starfall
 	1510, 14294, 14295, 260243, -- Volley
 	48505, 152277, 194386, -- other clients
+	13795, 84714, 114158, 153561, 153626, 192222, 202770, 204019, 204066, 204596, 267211, 342817, 368847, 376079, 389810, 390163,
 }
 local GROUND_AOE_DAMAGE_SPELLS_NAMES = {
 	"Blizzard", "Consecration", "Death and Decay", "Defile", "Earthquake", "Explosive Trap", "Flamestrike",
@@ -443,6 +466,7 @@ local HEAL_CAPABLE_SPELLS_IDS = {
 	48438, 408120, 1238214, 1238215, -- Wild Growth
 	85673, -- Word of Glory
 	88685, 157153, 191837, -- other clients
+	114158, 122121, 375576, 388193, -- Light's Hammer, Divine Star, Divine Toll, Jadefire Stomp
 }
 local HEAL_CAPABLE_SPELLS_NAMES = {
 	"Ancestral Guidance", "Binding Heal", "Chain Heal", "Chi Burst", "Circle of Healing", "Convoke the Spirits",
@@ -518,10 +542,23 @@ local SELF_ONLY_HEAL_SPELLS_NAMES = {
 }
 local SELF_ONLY_HEAL_SPELLS = {}
 for id, value in pairs(SELF_ONLY_HEAL_SPELLS_IDS) do SELF_ONLY_HEAL_SPELLS[id] = value end
+local selfOnlyLocalizedBuilt = false
 setmetatable(SELF_ONLY_HEAL_SPELLS, {
 	__index = function(_, key)
 		local name = spellName(key)
-		if name then return SELF_ONLY_HEAL_SPELLS_NAMES[name] end
+		if not name then return nil end
+		local hit = SELF_ONLY_HEAL_SPELLS_NAMES[name]
+		if hit ~= nil then return hit end
+		if not selfOnlyLocalizedBuilt then
+			selfOnlyLocalizedBuilt = true
+			for id, value in pairs(SELF_ONLY_HEAL_SPELLS_IDS) do
+				local localized = spellName(id)
+				if localized and SELF_ONLY_HEAL_SPELLS_NAMES[localized] == nil then
+					SELF_ONLY_HEAL_SPELLS_NAMES[localized] = value
+				end
+			end
+			return SELF_ONLY_HEAL_SPELLS_NAMES[name]
+		end
 		return nil
 	end,
 })
@@ -568,7 +605,7 @@ local SCHOOL_MASKS = {
 	["Starfall"] = 64,
 	["Sweeping Strikes"] = 1,
 	["Swipe"] = 1,
-	["Thunder Clap"] = 1,
+	["Thunder Clap"] = 9, -- Physical (1) + Nature (8) across Classic/Forever and later clients
 	["Volley"] = 64,
 	["Whirlwind"] = 1,
 }
@@ -597,15 +634,15 @@ local SCHOOL_MASKS_BY_ID = {
 	[6131] = 16, -- Frost Nova
 	[6141] = 16, -- Blizzard
 	[6219] = 4, -- Rain of Fire
-	[6343] = 1, -- Thunder Clap
+	[6343] = 9, -- Thunder Clap
 	[6363] = 4, -- Searing Totem
 	[6364] = 4, -- Searing Totem
 	[6365] = 4, -- Searing Totem
 	[7369] = 1, -- Cleave
 	[8190] = 4, -- Magma Totem
-	[8198] = 1, -- Thunder Clap
-	[8204] = 1, -- Thunder Clap
-	[8205] = 1, -- Thunder Clap
+	[8198] = 9, -- Thunder Clap
+	[8204] = 9, -- Thunder Clap
+	[8205] = 9, -- Thunder Clap
 	[8422] = 4, -- Flamestrike
 	[8423] = 4, -- Flamestrike
 	[8427] = 16, -- Blizzard
@@ -634,8 +671,8 @@ local SCHOOL_MASKS_BY_ID = {
 	[10587] = 4, -- Magma Totem
 	[10605] = 8, -- Chain Lightning
 	[11113] = 4, -- Blast Wave
-	[11580] = 1, -- Thunder Clap
-	[11581] = 1, -- Thunder Clap
+	[11580] = 9, -- Thunder Clap
+	[11581] = 9, -- Thunder Clap
 	[11608] = 1, -- Cleave
 	[11609] = 1, -- Cleave
 	[11677] = 4, -- Rain of Fire
@@ -732,6 +769,8 @@ local SCHOOL_MASKS_BY_ID = {
 	[1264732] = 1, -- Swipe
 }
 
+local schoolLocalizedBuilt = false
+
 ---@param spellID any
 ---@return number?
 function spells.schoolMaskFor(spellID)
@@ -739,7 +778,19 @@ function spells.schoolMaskFor(spellID)
 	local mask = SCHOOL_MASKS_BY_ID[spellID]
 	if mask then return mask end
 	local name = spellName(spellID)
-	if name then return SCHOOL_MASKS[name] end
+	if not name then return nil end
+	mask = SCHOOL_MASKS[name]
+	if mask then return mask end
+	if not schoolLocalizedBuilt then
+		schoolLocalizedBuilt = true
+		for id, value in pairs(SCHOOL_MASKS_BY_ID) do
+			local localized = spellName(id)
+			if localized and SCHOOL_MASKS[localized] == nil then
+				SCHOOL_MASKS[localized] = value
+			end
+		end
+		return SCHOOL_MASKS[name]
+	end
 	return nil
 end
 
@@ -770,6 +821,9 @@ local AOE_MULTI_HIT_SPELLS_IDS = {
 	191034, 439748, 439753, 439756, -- Starfall
 	12292, 12723, -- Sweeping Strikes
 	1510, 14294, 14295, 260243, -- Volley
+	-- Additional ground/channeled/multi-hit AoEs (Classic/Retail)
+	13795, 46924, 84714, 113656, 114158, 116847, 120360, 152279, 153561, 153626, 192222, 194844, 198034, 202770, 203415,
+	204019, 204066, 204596, 212084, 227847, 267211, 342817, 368847, 376079, 382440, 383269, 389810, 390163,
 }
 local AOE_MULTI_HIT_SPELLS_NAMES = {
 	"Blade Flurry",
