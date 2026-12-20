@@ -612,7 +612,7 @@ do
 	eq(spells.schoolMaskFor(10), SCHOOL_MASK_FROST, "Blizzard's Forever school is Frost")
 	eq(spells.schoolMaskFor(1449), SCHOOL_MASK_ARCANE, "Arcane Explosion's Forever school is Arcane")
 	eq(spells.schoolMaskFor(408341), SCHOOL_MASK_FIRE, "Forever Fire Nova's school is Fire")
-	eq(spells.schoolMaskFor(6343), SCHOOL_MASK_PHYSICAL, "Forever Thunder Clap's school is Physical")
+	eq(spells.schoolMaskFor(6343), SCHOOL_MASK_PHYSICAL + SCHOOL_MASK_NATURE, "Forever Thunder Clap's school is Physical+Nature")
 
 	-- The lazy name fallback catches a rank or renumbering the ID list cannot know.
 	_G.__spellNames = {

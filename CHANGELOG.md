@@ -9,6 +9,7 @@
 - **Roster caps for both classic styles (NameplateSCT.lua, Options/Settings.lua, Locales/*.lua)** — new "Classic: max numbers on screen" and "ClassicNumbers: max numbers on screen" sliders (0–30, 0 = unlimited) on the dashboard and the Animations page. When a cap is set, spawning past it recycles the oldest numbers before layout (the just-spawned number is pinned to the front of the group so it always survives the trim), so the on-screen count never exceeds the cap. Both default to 0 (unlimited).
 - **Miss / dodge / parry draw without the crit pop (NameplateSCT.lua)** — misses dispatch with `pow = false` and the `*Miss` variants no longer merge the crit scale keyframes, so they render in the configured style instead of like a crit. With no scale deltas to chase, the sibling shadow ("can lag just barely out of sync") stays in lockstep.
 - **Text width captured at spawn (NameplateSCT.lua)** — DisplayText and DisplayTextOverkill now record the secret-guarded measured `GetStringWidth` (`textWidth`, cleared on recycle) so the classic layouts step from the real text box.
+- **Merged from main (Data/Spells.lua, Locales/zhCN.lua, Locales/zhTW.lua)** — TomFord90's fixes are in: the spell-name fallback now resolves localized names (built once per table, covering non-English clients), a large batch of Retail/Classic AoE & cleave IDs was added to the AoE tables, and Thunder Clap's school mask is corrected to Physical+Nature (9) on every client.
 
 ### Version & verification
 
