@@ -144,3 +144,6 @@ L["Start radius for fireworks animation"] = "Start radius for fireworks animatio
 --L["Y Offset"] = "Y Offset"
 --L["Y Variance"] = "Y Variance"
 --L["YOUR ENEMY NAMEPLATES ARE DISABLED, NAMEPLATESCT WILL NOT WORK!!"] = "YOUR ENEMY NAMEPLATES ARE DISABLED, NAMEPLATESCT WILL NOT WORK!!"
+
+L["Classic: max numbers on screen"] = "Classic: max numbers on screen"
+L["ClassicNumbers: max numbers on screen"] = "ClassicNumbers: max numbers on screen"

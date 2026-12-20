@@ -190,3 +190,6 @@ L["under the damage threshold"] = "피해 임계값 미만"
 L["unknown"] = "알 수 없음"
 L["unknown action"] = "알 수 없는 행동"
 L["zero damage"] = "피해 0"
+
+L["Classic: max numbers on screen"] = "클래식: 화면에 표시할 최대 숫자"
+L["ClassicNumbers: max numbers on screen"] = "ClassicNumbers: 화면에 표시할 최대 숫자"

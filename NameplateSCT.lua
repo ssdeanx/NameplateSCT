@@ -686,6 +686,10 @@ local defaults = {
 			fireworksRadius = 100,
 			fireworksDuration = 1,
 			classicSpacingScale = 0.8,
+			-- Caps on numbers shown at once per anchor (0 = unlimited). Stored as integers;
+			-- the sliders write whole numbers, and a persisted float is floored at read.
+			classicMaxNumbers = 0,
+			classicNumbersMaxNumbers = 0,
 			-- Travel bounds live here, in the fallback constants, and in the slider ranges.
 			verticalDistance = 75,
 			classicDistance = 32,
@@ -799,6 +803,26 @@ local ANIM_CONST = {
 	rainfallYMax = 100,
 	rainfallYStartMin = 5,
 	rainfallYStartMax = 15,
+	-- ClassicNumbers cluster layout: the pattern the original addon uses for a dense,
+	-- symmetric pile around the anchor, and the tight step factors its shape maths
+	-- applies to the measured text box (width 0.65 / height 0.7, then 0.7 / 0.65 again
+	-- inside the diamond). Slots beyond the pattern repeat it in wider rings.
+	classicPattern = {
+		{ 0, 0 },
+		{ 1, 1 }, { -1, 1 },
+		{ 0, 2 }, { 2, 0 }, { -2, 0 },
+		{ 1, -1 }, { -1, -1 }, { 0, -2 },
+	},
+	classicRingScale = 0.45,
+	-- Absolute floors of ClassicNumbers' shape maths (its own max(20, ...) / max(12, ...)).
+	classicMinWidthStep = 20,
+	classicMinHeightStep = 12,
+	-- Classic preset stack: wider slots than ClassicNumbers, so rapid hits scatter into the
+	-- diamond ClassicFCT draws instead of one column.
+	classicStackWidth = 0.8,
+	classicStackHeight = 1.8,
+	classicStackMinWidth = 30,
+	classicStackMinHeight = 30,
 }
 
 function NameplateSCT:RegisterLibAnimateStyles()
@@ -1183,17 +1207,15 @@ function NameplateSCT:SampledAnimationSpecs()
 
 	-- Miss hold variants: identical sampled/catalogue motion, alpha held at 1.0 (the
 	-- chain's fadeOut owns the terminal fade; the sampled InExpo curve is ~1 until late
-	-- anyway). The old text-height pop is merged in as SCALE keyframes: a miss is
-	-- LibAnimate-driven, so the legacy SetTextHeight ramp cannot run on it as well (it
-	-- double-drives the number and the sibling shadow could never match both). Classic
+	-- anyway). No crit pop is merged in: a miss, dodge or parry is not a crit, and the
+	-- pop was the one scale change the sibling shadow could not follow reliably. Classic
 	-- families are excluded by design (see Animate dispatch).
 	for _, baseName in ipairs({ "nsctVerticalUp", "nsctVerticalDown", "nsctRainfall",
 		"nsctZoomIn", "nsctBounceIn",
 		"nsctDriftUp", "nsctShake", "nsctJackpot" }) do
 		local base = specs[baseName]
 		if base then
-			specs[baseName .. "Miss"] = definition(
-				self:CritPopKeyframes(missVariant(base.keyframes)), base.defaultDistance)
+			specs[baseName .. "Miss"] = definition(missVariant(base.keyframes), base.defaultDistance)
 		end
 	end
 
@@ -1674,6 +1696,7 @@ local function recycleFontString(fontString)
 	fontString.pow = nil
 	fontString.startHeight = nil
 	fontString.NSCTFontSize = nil
+	fontString.textWidth = nil
 	fontString.strata = nil
 	fontString.screenMode = nil
 	fontString.classicLaneX = nil
@@ -2825,77 +2848,153 @@ function NameplateSCT:LayoutClassicGroup(anchorFrame, style, newFontString)
 		table.sort(group, self.classicSortDesc)
 	end
 
+	-- Roster caps: when a style's cap is set, the oldest numbers (the tail of the
+	-- newest-first group past the cap) are recycled before layout, so the count
+	-- on screen never exceeds the cap. 0 means unlimited. The just-spawned number
+	-- is pinned to the front of the group so it always survives the trim and is
+	-- laid out this pass, whatever its spawn-order rank.
+	local cap = 0
+	if style == "classicnumbers" then
+		cap = tonumber(self.db and self.db.profile.animations.classicNumbersMaxNumbers) or 0
+	elseif style == "classic" then
+		cap = tonumber(self.db and self.db.profile.animations.classicMaxNumbers) or 0
+	end
+	cap = math.floor(cap)
+	if cap > 0 and countTotal > cap then
+		if newFontString and group[1] ~= newFontString then
+			for i = 1, countTotal do
+				if group[i] == newFontString then
+					table.remove(group, i)
+					table.insert(group, 1, newFontString)
+					break
+				end
+			end
+		end
+		for i = countTotal, cap + 1, -1 do
+			recycleFontString(group[i])
+			group[i] = nil
+		end
+		countTotal = cap
+	end
+
 	local libAnimate = self.libAnimate
 	if style == "classicnumbers" then
-		local MAX_COLS = 3
-		-- Horizontal step scale for the unified grid (row step unchanged). A missing
-		-- leaf (saved variables from before the setting existed) falls back to the
-		-- 0.8 shipping default, not to the unscaled step.
+		-- ClassicNumbers' own cluster layout (GetLayoutShapeOffset "diamond"): slot k
+		-- sits on a diamond pattern around the anchor, repeated in wider rings past the
+		-- pattern, stepped by the measured text box instead of a fixed 68px column.
+		-- Width comes from GetStringWidth (plain: the text is never secret) with the
+		-- longest line as a height-aware fallback.
 		local spacingScale = (self.db and self.db.profile.animations
 			and self.db.profile.animations.classicSpacingScale) or 0.8
-		local rowY = 0
-		for rowStart = 1, countTotal, MAX_COLS do
-			local rowEnd = math.min(rowStart + MAX_COLS - 1, countTotal)
-			local count = rowEnd - rowStart + 1
-			local maxSize = 20
-			for i = rowStart, rowEnd do
-				local fs = group[i]
-				local sz = math.max(tonumber(fs.NSCTFontSize) or 20, tonumber(fs.startHeight) or 20)
-				if sz > maxSize then maxSize = sz end
-			end
-			local colStep = math.max(68, maxSize * 3.2) * spacingScale
-			local rowStep = math.max(28, maxSize * 1.35 + 8)
+		local pattern = ANIM_CONST.classicPattern
 
-			for j = 1, count do
-				local item = group[rowStart + count - j]
-				local targetX = (j - (count + 1) * 0.5) * colStep
-				local targetY = rowY
-				if item ~= newFontString and (item.classicLaneX ~= targetX or item.classicLaneY ~= targetY) then
-					item.classicLaneX = targetX
-					item.classicLaneY = targetY
-					if item.usesLibAnimate and libAnimate and libAnimate:IsAnimating(item) then
-						libAnimate:SlideAnchor(item,
-							(item.classicBaseX or 0) + targetX,
-							(item.classicBaseY or 0) + targetY, 0.14)
-					end
-				elseif item == newFontString then
-					item.classicLaneX = targetX
-					item.classicLaneY = targetY
+		local maxHeight, maxWidth, fallbackWidth = 20, 0, 0
+		for i = 1, countTotal do
+			local fs = group[i]
+			local sz = math.max(tonumber(fs.NSCTFontSize) or 20, tonumber(fs.startHeight) or 20)
+			if sz > maxHeight then maxHeight = sz end
+			local width = tonumber(fs.textWidth) or 0
+			if width > maxWidth then maxWidth = width end
+			local text = fs.NSCTText
+			if type(text) == "string" then
+				local longest = 0
+				for line in (text .. "\n"):gmatch("(.-)\n") do
+					if #line > longest then longest = #line end
 				end
+				local lineWidth = longest * sz * 0.6
+				if lineWidth > fallbackWidth then fallbackWidth = lineWidth end
 			end
-			rowY = rowY + rowStep
+		end
+		if maxWidth <= 0 then
+			maxWidth = math.max(maxHeight, fallbackWidth)
+		end
+
+		-- The original's shape maths: steps from the measured text box, scaled by the
+		-- spacing slider (0.8 is the original's own spacing), with its absolute floors.
+		-- Width bases on the larger of the measured width and the height, so a tall
+		-- glyph set can never squeeze numbers onto each other, and past the pattern's
+		-- nine slots the step itself grows per ring (not just the point coordinates),
+		-- which keeps every later ring clear of the one inside it.
+		local stepBase = math.max(maxWidth, maxHeight)
+		local widthStep = math.max(ANIM_CONST.classicMinWidthStep, stepBase * 0.65)
+			* 0.7 * (spacingScale / 0.8)
+		local heightStep = math.max(ANIM_CONST.classicMinHeightStep, maxHeight * 0.7)
+			* 0.65 * (spacingScale / 0.8)
+
+		for slot = 1, countTotal do
+			local index = slot - 1
+			local patternIndex = (index % #pattern) + 1
+			local ring = math.floor(index / #pattern)
+			local point = pattern[patternIndex]
+			local scale = 1 + ring * ANIM_CONST.classicRingScale
+			local item = group[slot]
+			local targetX = point[1] * widthStep * scale
+			local targetY = point[2] * heightStep * scale
+			if item ~= newFontString and (item.classicLaneX ~= targetX or item.classicLaneY ~= targetY) then
+				item.classicLaneX = targetX
+				item.classicLaneY = targetY
+				if item.usesLibAnimate and libAnimate and libAnimate:IsAnimating(item) then
+					libAnimate:SlideAnchor(item,
+						(item.classicBaseX or 0) + targetX,
+						(item.classicBaseY or 0) + targetY, 0.14)
+				end
+			elseif item == newFontString then
+				item.classicLaneX = targetX
+				item.classicLaneY = targetY
+			end
 		end
 	elseif style == "classic" then
-		local now = GetTime()
-		group[1].classicLaneX = 0
-		group[1].classicLaneY = 0
-
-		for i = 2, countTotal do
-			local curr = group[i]
-			local newer = group[i - 1]
-			curr.classicLaneX = 0
-			local newerSz = math.max(tonumber(newer.NSCTFontSize) or 20, tonumber(newer.startHeight) or 20)
-			local currSz = math.max(tonumber(curr.NSCTFontSize) or 20, tonumber(curr.startHeight) or 20)
-			local minGap = math.max(24, math.max(newerSz, currSz) * 1.25 + 6)
-
-			local newerElapsed = math.max(0, now - (newer.animatingStartTime or now))
-			local newerDur = math.max(newer.animatingDuration or 1, 0.05)
-			local newerY = (newer.classicLaneY or 0)
-				+ math.min(newerElapsed / newerDur, 1) * (math.min(100, math.max(10, newer.distance or self.db.profile.animations.classicDistance or ANIM_CONST.classicDistance)))
-
-			local currElapsed = math.max(0, now - (curr.animatingStartTime or now))
-			local currDur = math.max(curr.animatingDuration or 1, 0.05)
-			local currY = (curr.classicLaneY or 0)
-				+ math.min(currElapsed / currDur, 1) * (math.min(100, math.max(10, curr.distance or self.db.profile.animations.classicDistance or ANIM_CONST.classicDistance)))
-
-			if currY < newerY + minGap then
-				local newLaneY = (curr.classicLaneY or 0) + ((newerY + minGap) - currY)
-				curr.classicLaneY = newLaneY
-				if curr ~= newFontString and curr.usesLibAnimate and libAnimate and libAnimate:IsAnimating(curr) then
-					libAnimate:SlideAnchor(curr,
-						curr.classicBaseX or 0,
-						(curr.classicBaseY or 0) + newLaneY, 0.12)
+		-- The classic preset scatters rapid hits into the diamond ClassicFCT draws
+		-- (same pattern as ClassicNumbers, wider slots) instead of one column, so
+		-- numbers never overlap. Steps come from the measured text box.
+		local pattern = ANIM_CONST.classicPattern
+		local maxHeight, maxWidth, fallbackWidth = 20, 0, 0
+		for i = 1, countTotal do
+			local fs = group[i]
+			local sz = math.max(tonumber(fs.NSCTFontSize) or 20, tonumber(fs.startHeight) or 20)
+			if sz > maxHeight then maxHeight = sz end
+			local width = tonumber(fs.textWidth) or 0
+			if width > maxWidth then maxWidth = width end
+			local text = fs.NSCTText
+			if type(text) == "string" then
+				local longest = 0
+				for line in (text .. "\n"):gmatch("(.-)\n") do
+					if #line > longest then longest = #line end
 				end
+				local lineWidth = longest * sz * 0.6
+				if lineWidth > fallbackWidth then fallbackWidth = lineWidth end
+			end
+		end
+		if maxWidth <= 0 then
+			maxWidth = math.max(maxHeight, fallbackWidth)
+		end
+		-- Classic preset stack: wider slots than ClassicNumbers. Steps base on the
+		-- larger of width and height, and past the pattern's nine slots the step
+		-- itself grows per ring, so numbers never overlap at any group size.
+		local stepBase = math.max(maxWidth, maxHeight)
+		local widthStep = math.max(ANIM_CONST.classicStackMinWidth, stepBase * ANIM_CONST.classicStackWidth)
+		local heightStep = math.max(ANIM_CONST.classicStackMinHeight, maxHeight * ANIM_CONST.classicStackHeight)
+
+		for slot = 1, countTotal do
+			local index = slot - 1
+			local patternIndex = (index % #pattern) + 1
+			local ring = math.floor(index / #pattern)
+			local point = pattern[patternIndex]
+			local scale = 1 + ring * ANIM_CONST.classicRingScale
+			local item = group[slot]
+			local targetX = point[1] * widthStep * scale
+			local targetY = point[2] * heightStep * scale
+			if item ~= newFontString and (item.classicLaneX ~= targetX or item.classicLaneY ~= targetY) then
+				item.classicLaneX = targetX
+				item.classicLaneY = targetY
+				if item.usesLibAnimate and libAnimate and libAnimate:IsAnimating(item) then
+					libAnimate:SlideAnchor(item,
+						(item.classicBaseX or 0) + targetX,
+						(item.classicBaseY or 0) + targetY, 0.12)
+				end
+			elseif item == newFontString then
+				item.classicLaneX = targetX
+				item.classicLaneY = targetY
 			end
 		end
 	end
@@ -4573,7 +4672,13 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 		for i = #attrState.pendingDamageCasts, 1, -1 do
 			local entry = attrState.pendingDamageCasts[i]
 			local age = now - (entry.time or 0)
-			if not entry.isAoe and not entry.isAutoAttack and (entry.hitsLeft or 0) > 0
+			-- A next-swing ability's damage only arrives on its own SPELL/DAMAGE hit. The
+			-- converted swing also arrives here (WOUND), and Priority 4 is what refuses it;
+			-- letting it match here would spend the charge on the converted swing's secret
+			-- zero and lose the real number entirely.
+			local blocksNextSwing = spells.NEXT_SWING_ABILITIES[entry.spellID]
+				and action ~= "SPELL" and action ~= "DAMAGE"
+			if not blocksNextSwing and not entry.isAoe and not entry.isAutoAttack and (entry.hitsLeft or 0) > 0
 				and (not entry.isPet or allowPet)
 				and age >= 0 and age <= (entry.window or ATTR_CONST.DAMAGE_CAST_WINDOW)
 				and unitMatchesMeta(unit, plate, false, isPetTarget, unitName, isTargetUnit, entry)
@@ -5219,8 +5324,11 @@ function NameplateSCT:UNIT_COMBAT(event, unit, action, flagText, amount, schoolM
 
 		if d then d.misses = d.misses + 1 end
 		local red, green, blue = hexToRGB(color)
+		-- No crit pop for a miss: pass pow = false so the miss variants (no scale
+		-- keyframes) and the classic miss styles run without the crit scale, keeping
+		-- the number and its sibling shadow at one scale.
 		self:DisplayText(nil, MISS_EVENT_STRINGS[action] or L["Missed"], size, animation,
-			matchedDamageSpellId or recentAttributedSpell(), true, nil, unit, red, green, blue, "miss")
+			matchedDamageSpellId or recentAttributedSpell(), false, nil, unit, red, green, blue, "miss")
 		return
 	end
 
@@ -5513,7 +5621,9 @@ function NameplateSCT:MissEvent(guid, spellName, missType, spellId)
 		size = size * self.db.profile.sizing.missScale
 	end
 
-	pow = true
+	-- A miss is not a crit: no pop, so it renders in the configured style instead of the
+	-- crit variant (see ShapeAnimationSpecs for the matching pop-free miss variants).
+	pow = false
 
 	if isSecretValue(missType) then
 		text = missType
@@ -5595,6 +5705,16 @@ function NameplateSCT:DisplayText(guid, text, size, animation, spellId, pow, spe
 		fontString.startHeight = measured
 	else
 		fontString.startHeight = fontString.NSCTFontSize or 5
+	end
+	-- Same guard for the width: it is only a layout hint for the classic diamond grids,
+	-- and a secret read must never reach arithmetic (the layout would raise on it).
+	local measuredWidth = fontString:GetStringWidth()
+	if canaccessvalue(measuredWidth) and not isSecretValue(measuredWidth)
+		and type(measuredWidth) == "number" and measuredWidth > 0
+	then
+		fontString.textWidth = measuredWidth
+	else
+		fontString.textWidth = nil
 	end
 	fontString.pow = pow
 	fontString.nsctKind = kind
@@ -5750,6 +5870,16 @@ function NameplateSCT:DisplayTextOverkill(guid, text, size, animation, spellId, 
 		fontString.startHeight = measured
 	else
 		fontString.startHeight = fontString.NSCTFontSize or 5
+	end
+	-- Same guard for the width: it is only a layout hint for the ClassicNumbers grid,
+	-- and a secret read must never reach arithmetic (the layout would raise on it).
+	local measuredWidth = fontString:GetStringWidth()
+	if canaccessvalue(measuredWidth) and not isSecretValue(measuredWidth)
+		and type(measuredWidth) == "number" and measuredWidth > 0
+	then
+		fontString.textWidth = measuredWidth
+	else
+		fontString.textWidth = nil
 	end
 	fontString.pow = pow
 	fontString.nsctKind = "damage"

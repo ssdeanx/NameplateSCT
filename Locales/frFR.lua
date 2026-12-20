@@ -144,3 +144,6 @@ L["Y Offset Personal SCT"] = "Décalage sur l’axe Y du texte flottant personne
 L["Y Offset"] = "Décalage sur l’axe Y"
 --L["Y Variance"] = "Y Variance"
 --L["YOUR ENEMY NAMEPLATES ARE DISABLED, NAMEPLATESCT WILL NOT WORK!!"] = "YOUR ENEMY NAMEPLATES ARE DISABLED, NAMEPLATESCT WILL NOT WORK!!"
+
+L["Classic: max numbers on screen"] = "Classic: max numbers on screen"
+L["ClassicNumbers: max numbers on screen"] = "ClassicNumbers: max numbers on screen"

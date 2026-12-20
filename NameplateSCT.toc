@@ -1,5 +1,5 @@
 ## Interface: 120105, 16001
-## Version: 1.79
+## Version: 1.80
 ## Title: NameplateSCT
 ## Author: AcidBomb
 ## SavedVariables: NameplateSCTDB

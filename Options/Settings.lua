@@ -1314,6 +1314,10 @@ local function buildDashboard(content)
 		function(value) return ("%.1fs"):format(value) end)
 	y = slider(content, y, "ClassicNumbers spacing", "animations.classicSpacingScale", 0.4, 1.5, 0.05,
 		function(value) return ("%.2fx"):format(value) end)
+	y = slider(content, y, "Classic: max numbers on screen", "animations.classicMaxNumbers", 0, 30, 1,
+		function(value) return ("%d"):format(value) end)
+	y = slider(content, y, "ClassicNumbers: max numbers on screen", "animations.classicNumbersMaxNumbers", 0, 30, 1,
+		function(value) return ("%d"):format(value) end)
 	y = slider(content, y, "Vertical travel (vertical / classicnumbers / arc / sway / wave)", "animations.verticalDistance", 20, 200, 1,
 		function(value) return ("%d"):format(value) end, nil, refreshShapes)
 	y = slider(content, y, "Classic travel (classic only)", "animations.classicDistance", 10, 100, 1,
@@ -1720,6 +1724,10 @@ local function buildAnimations(content)
 		function(value) return ("%.1fs"):format(value) end)
 	y = slider(content, y, "ClassicNumbers spacing", "animations.classicSpacingScale", 0.4, 1.5, 0.05,
 		function(value) return ("%.2fx"):format(value) end)
+	y = slider(content, y, "Classic: max numbers on screen", "animations.classicMaxNumbers", 0, 30, 1,
+		function(value) return ("%d"):format(value) end)
+	y = slider(content, y, "ClassicNumbers: max numbers on screen", "animations.classicNumbersMaxNumbers", 0, 30, 1,
+		function(value) return ("%d"):format(value) end)
 
 	y = section(content, y, "TRAVEL & SHAPE")
 
