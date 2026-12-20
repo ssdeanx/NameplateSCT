@@ -1,5 +1,20 @@
 # NameplateSCT
 
+## [1.80] (2026-12-20)
+
+### Diamond classic layouts, next-swing zero fix & roster caps
+
+- **Classic / ClassicNumbers numbers now scatter into a diamond (NameplateSCT.lua)** — both classic styles place concurrent hits on the diamond pattern their reference addons use (ClassicFCT's hand-authored grid / ClassicNumbers' GetLayoutShapeOffset "diamond") instead of fixed columns, stepped by the measured text box (secret-guarded `GetStringWidth` with a longest-line fallback). ClassicNumbers keeps ClassicNumbers' own shape maths (widthStep = max(20, max(maxWidth,maxHeight)*0.65)*0.7, heightStep = max(12, maxHeight*0.7)*0.65, scaled by the spacing slider over its 0.8 default), so the spacing slider now tightens the whole pile — at the size-20 pin, a two-hit offset of 14px (was 54.4px) and a 4th-hit height of 18.2px (was a 35px row step). The Classic preset uses wider ClassicFCT-style slots instead of one column, so rapid hits never overlap at any group size.
+- **Next-swing abilities no longer show 0 (NameplateSCT.lua)** — on Forever the converted swing arrives as `WOUND` carrying a secret amount; Priority 1 was spending the Heroic Strike / Raptor Strike charge on that converted swing (drawing a "0" and clearing the MainHand stamp), so the ability's own `SPELL` hit had nothing left to draw. A next-swing entry now only matches the ability's own `SPELL`/`DAMAGE` hit; the converted `WOUND` falls through to the Priority 4 refusal without spending the charge or the stamp, the real number draws as the spell hit, and the next white swing draws normally. The classic-client (readable amount) path is unchanged.
+- **Roster caps for both classic styles (NameplateSCT.lua, Options/Settings.lua, Locales/*.lua)** — new "Classic: max numbers on screen" and "ClassicNumbers: max numbers on screen" sliders (0–30, 0 = unlimited) on the dashboard and the Animations page. When a cap is set, spawning past it recycles the oldest numbers before layout (the just-spawned number is pinned to the front of the group so it always survives the trim), so the on-screen count never exceeds the cap. Both default to 0 (unlimited).
+- **Miss / dodge / parry draw without the crit pop (NameplateSCT.lua)** — misses dispatch with `pow = false` and the `*Miss` variants no longer merge the crit scale keyframes, so they render in the configured style instead of like a crit. With no scale deltas to chase, the sibling shadow ("can lag just barely out of sync") stays in lockstep.
+- **Text width captured at spawn (NameplateSCT.lua)** — DisplayText and DisplayTextOverkill now record the secret-guarded measured `GetStringWidth` (`textWidth`, cleared on recycle) so the classic layouts step from the real text box.
+
+### Version & verification
+
+- **All seven NameplateSCT*.toc files report 1.80.**
+- **Verification gates:** `wowlua_ls check .` passes with no errors or warnings (13 files), `bash Tests/run.sh` passes 783 checks with 0 failures.
+
 ## [1.79] (2026-12-15)
 
 ### Classic damage defaults, Forever spell data & safer AoE attribution

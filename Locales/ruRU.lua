@@ -190,3 +190,6 @@ L["under the damage threshold"] = "ниже порога урона"
 L["unknown"] = "неизвестно"
 L["unknown action"] = "неизвестное действие"
 L["zero damage"] = "нулевой урон"
+
+L["Classic: max numbers on screen"] = "Классика: макс. чисел на экране"
+L["ClassicNumbers: max numbers on screen"] = "ClassicNumbers: макс. чисел на экране"

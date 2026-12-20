@@ -1852,6 +1852,8 @@ eq(NS.defaults.profile.animationsPersonal.crit, "classic", "crits on you default
 eq(NS.defaults.profile.animationsPersonal.miss, "classic", "misses on you default to Classic")
 eq(NS.defaults.profile.animations.heal, "verticalUp", "heals keep Vertical Up")
 eq(NS.defaults.profile.animations.healCrit, "verticalUp", "heal crits keep Vertical Up")
+eq(NS.defaults.profile.animations.classicMaxNumbers, 0, "classic roster cap defaults to unlimited (0)")
+eq(NS.defaults.profile.animations.classicNumbersMaxNumbers, 0, "classicnumbers roster cap defaults to unlimited (0)")
 
 do
 	local saved = { iconDefaultOff = true, whiteDefaultOn = true }
@@ -3446,9 +3448,10 @@ if finalTick and plateFrames["nameplate1"] then
 		local hit1State = libAnimate and cnHit1 and libAnimate.activeAnimations[cnHit1]
 		ok(hit1State and hit1State.slideStartTime ~= nil,
 			"classicnumbers triggers LibAnimate:SlideAnchor directly on fontString when a second hit arrives")
-		ok(cnHit1 and cnHit2 and cnHit1.classicLaneX < 0 and cnHit2.classicLaneX > 0
-			and math.abs((cnHit2.classicLaneX - cnHit1.classicLaneX) - 54.4) < 0.001,
-			"classicnumbers two hits share row 0 with 54.4px horizontal spacing (68px step at the 0.8 default scale)")
+		ok(cnHit1 and cnHit2 and cnHit1.classicLaneX > 0 and cnHit2.classicLaneX == 0
+			and math.abs((cnHit1.classicLaneX - cnHit2.classicLaneX) - 14) < 0.001
+			and cnHit1.textWidth ~= nil and cnHit2.textWidth ~= nil,
+			"classicnumbers diamond: newest at center, older at +14px, widths captured")
 
 		-- 3. Adding a crit on the same anchor stays in the SAME unified group (no crit/normal overlap).
 		NS:DisplayText(nil, "999", 20, "classicnumbers", nil, true, "Lava Burst", "nameplate1", 1, 1, 1)
@@ -3866,7 +3869,7 @@ eq(NS.diagnostics.drawn, _G.__probeDrawn + 1, "restoring the shipping window dra
 	FireCastEvent("UNIT_SPELLCAST_SENT", "player", "Mob", "hs-dw-1", 78)
 	FireCastEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "hs-dw-1", 78)
 	_G.__now = 3079.52
-	FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 320, SCHOOL_MASK_PHYSICAL) -- Heroic Strike
+	FireEvent("UNIT_COMBAT", "nameplate1", "SPELL", "", 320, SCHOOL_MASK_PHYSICAL) -- Heroic Strike
 	_G.__now = 3079.54
 	FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 115, SCHOOL_MASK_PHYSICAL) -- OffHand white hit
 	_G.__now = 3079.56
@@ -3988,12 +3991,39 @@ FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 5, SCHOOL_MASK_PHYSICAL)
 eq(NS.diagnostics.drawn, 1, "the converted swing draws no number")
 eq(NS.diagnostics.lastDrop, "swing converted by an ability", "the converted swing is recorded as such")
 
+-- Forever order: the converted swing arrives as WOUND first. It must not spend the
+-- ability's charge (that drew a secret 0 in game) nor the MainHand stamp; the SPELL
+-- hit that follows still draws as the real ability, and the next white swing draws.
+do
+	local nsBase
+	NS:ClearAttribution()
+	FireEvent("PLAYER_ENTER_COMBAT")
+	_G.__unitIsTarget = "nameplate1"
+	plateFrames.target = plateFrames["nameplate1"]
+	nsBase = NS.diagnostics.drawn
+	_G.__now = 3101.0
+	castAt("nameplate1", 78) -- Heroic Strike
+	FireEvent("PLAYER_SWING", 2.4, 0)
+	_G.__now = 3101.04
+	FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", SECRET, SCHOOL_MASK_PHYSICAL)
+	eq(NS.diagnostics.drawn, nsBase, "the converted swing arriving first draws no number (no secret zero)")
+	eq(NS.diagnostics.lastDrop, "swing converted by an ability", "the early converted swing is recorded as such")
+	_G.__now = 3101.08
+	FireEvent("UNIT_COMBAT", "nameplate1", "SPELL", "", SECRET, SCHOOL_MASK_PHYSICAL)
+	eq(NS.diagnostics.drawn, nsBase + 1, "the Heroic Strike SPELL hit after the converted swing draws the real number")
+	_G.__now = 3101.45
+	FireEvent("PLAYER_SWING", 2.4, 0)
+	_G.__now = 3101.50
+	FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 160, SCHOOL_MASK_PHYSICAL)
+	eq(NS.diagnostics.drawn, nsBase + 2, "the next real white swing draws after the ability landed")
+end
+
 -- Once the ability has landed, the next swing is a real white hit again.
 _G.__now = 3102.0
 FireEvent("PLAYER_SWING", 2.0, 0)
 _G.__now = 3102.05
 FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 160, SCHOOL_MASK_PHYSICAL)
-eq(NS.diagnostics.drawn, 2, "the next white swing draws again after the ability landed")
+eq(NS.diagnostics.drawn, 4, "the next white swing draws again after the ability landed (counts include the converted-first block)")
 
 -- A plain offensive cast converts nothing: the white swing stays white.
 NS:ClearAttribution()
@@ -4003,7 +4033,7 @@ _G.__now = 3110.2
 FireEvent("PLAYER_SWING", 2.0, 0)
 _G.__now = 3110.25
 FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 170, SCHOOL_MASK_PHYSICAL)
-eq(NS.diagnostics.drawn, 3, "a plain cast leaves your white swing alone")
+eq(NS.diagnostics.drawn, 5, "a plain cast leaves your white swing alone")
 
 --------------------------------------------------------------------------------
 -- A zero amount is never damage: the client reports the swing an ability converted with no number
@@ -4243,11 +4273,14 @@ NS.db.profile.attributionMode = "strict"
 	FireEvent("UNIT_COMBAT", "nameplate1", "SWING", "", 150, SCHOOL_MASK_PHYSICAL)
 	eq(NS.diagnostics.drawn, beforeConverted + 1, "H5 control: the same SWING white draws with no next-swing ability queued")
 
-	-- ClassicNumbers spacing, t7 Option A: colStep = max(68, maxSize*3.2) *
-	-- animations.classicSpacingScale (default 0.8), row step unchanged. At size 20
-	-- the two-hit delta is 68*0.8 = 54.4 and the row step stays exactly
-	-- max(28, 20*1.35+8) = 35. Scale 1.0 restores the 68px delta; a missing leaf
-	-- falls back to the 0.8 default. Layout is observable via classicLaneX/Y.
+	-- ClassicNumbers diamond cluster: slot 0 at the center, slot 1 on the diamond point
+	-- (1,1). Steps are ClassicNumbers' own shape maths (maxWidth*0.65*0.7 scaled by
+	-- spacing/0.8, floored by its absolute 20px width / 12px height steps), so the
+	-- spacing slider tightens the pile instead of a fixed 68px column. At size 20 the
+	-- stub measures "111" at 21px (3 glyphs x 7px) and the height from NSCTFontSize (20),
+	-- so widthStep = max(20, max(21,20)*0.65)*0.7 = 14.0 and heightStep = max(12, 20*0.7)*0.65
+	-- = 9.1; slot 1 sits at (14.0, 9.1) under the 0.8 default scale, and the 4th hit lands
+	-- on (0,2) i.e. classicLaneY = 2*9.1 = 18.2.
 	local libAnimate = NS.libAnimate
 	local function tickAllT6()
 		if finalTick then
@@ -4273,18 +4306,18 @@ NS.db.profile.attributionMode = "strict"
 	NS:DisplayText(nil, "222", 20, "classicnumbers", nil, false, "Lightning Bolt", "nameplate1", 1, 1, 1)
 	local spHit2 = _G.__lastNumberFontString
 	ok(spHit1 and spHit2 and spHit2.classicLaneX ~= nil and spHit1.classicLaneX ~= nil
-		and math.abs(math.abs(spHit2.classicLaneX - spHit1.classicLaneX) - 54.4) < 0.001,
-		"spacing pin (Option A): two-hit classicnumbers delta is 54.4px at size 20 under the 0.8 default scale",
+		and math.abs(math.abs(spHit2.classicLaneX - spHit1.classicLaneX) - 14) < 0.001,
+		"spacing pin (diamond): two-hit classicnumbers offset is 14px at size 20 under the 0.8 default scale",
 		spHit1 and spHit2 and tostring(spHit1.classicLaneX) .. "/" .. tostring(spHit2.classicLaneX))
 	NS:DisplayText(nil, "999", 20, "classicnumbers", nil, true, "Lava Burst", "nameplate1", 1, 1, 1)
 	local spCrit = _G.__lastNumberFontString
 	NS:DisplayText(nil, "444", 20, "classicnumbers", nil, false, "Earth Shock", "nameplate1", 1, 1, 1)
-	ok(spHit1 and spCrit and spHit1.classicLaneY == 35,
-		"spacing pin (Option A): the 4th hit pushes the oldest to row step exactly 35px at size 20 (row step unscaled)",
+	ok(spHit1 and spCrit and math.abs(spHit1.classicLaneY - 18.2) < 0.001,
+		"spacing pin (diamond): the 4th hit pushes the oldest to diamond height 2*9.1 = 18.2px at size 20",
 		spHit1 and tostring(spHit1.classicLaneY))
 
-	-- The scale actually moves colStep: at 1.0 the same two-hit layout is the old
-	-- unscaled 68px delta, and a missing leaf falls back to the 0.8 default (54.4px).
+	-- The scale actually moves widthStep: at 1.0 the same two-hit layout is 14*1.0/0.8
+	-- = 17.5px, and a missing leaf falls back to the 0.8 default (14px).
 	_G.__now = _G.__now + 10
 	tickAllT6()
 	NS.db.profile.animations.classicSpacingScale = 1.0
@@ -4293,8 +4326,8 @@ NS.db.profile.attributionMode = "strict"
 	NS:DisplayText(nil, "666", 20, "classicnumbers", nil, false, "Lightning Bolt", "nameplate1", 1, 1, 1)
 	local spScale2 = _G.__lastNumberFontString
 	ok(spScale1 and spScale2 and spScale1.classicLaneX ~= nil and spScale2.classicLaneX ~= nil
-		and math.abs(math.abs(spScale2.classicLaneX - spScale1.classicLaneX) - 68) < 0.001,
-		"spacing pin: classicSpacingScale 1.0 restores the 68px two-hit delta",
+		and math.abs(math.abs(spScale2.classicLaneX - spScale1.classicLaneX) - 17.5) < 0.001,
+		"spacing pin: classicSpacingScale 1.0 widens the diamond step to 17.5px",
 		spScale1 and spScale2 and tostring(spScale1.classicLaneX) .. "/" .. tostring(spScale2.classicLaneX))
 	_G.__now = _G.__now + 10
 	tickAllT6()
@@ -4304,10 +4337,35 @@ NS.db.profile.attributionMode = "strict"
 	NS:DisplayText(nil, "888", 20, "classicnumbers", nil, false, "Lightning Bolt", "nameplate1", 1, 1, 1)
 	local spNil2 = _G.__lastNumberFontString
 	ok(spNil1 and spNil2 and spNil1.classicLaneX ~= nil and spNil2.classicLaneX ~= nil
-		and math.abs(math.abs(spNil2.classicLaneX - spNil1.classicLaneX) - 54.4) < 0.001,
-		"spacing pin: a missing classicSpacingScale leaf falls back to the 0.8 default (54.4px)",
+		and math.abs(math.abs(spNil2.classicLaneX - spNil1.classicLaneX) - 14) < 0.001,
+		"spacing pin: a missing classicSpacingScale leaf falls back to the 0.8 default (14px)",
 		spNil1 and spNil2 and tostring(spNil1.classicLaneX) .. "/" .. tostring(spNil2.classicLaneX))
 	NS.db.profile.animations.classicSpacingScale = 0.8
+
+	-- Roster caps: with a cap set, spawning past it recycles the oldest number so the
+	-- on-screen count never exceeds the cap; 0 (unlimited) leaves every number alone.
+	_G.__now = _G.__now + 10
+	tickAllT6()
+	NS.db.profile.animations.classicMaxNumbers = 2
+	NS.db.profile.animations.classicNumbersMaxNumbers = 2
+	NS:DisplayText(nil, "101", 20, "classic", nil, false, "Riptide", "nameplate1", 1, 1, 1)
+	local capC1 = _G.__lastNumberFontString
+	NS:DisplayText(nil, "202", 20, "classic", nil, false, "Lightning Bolt", "nameplate1", 1, 1, 1)
+	local capC2 = _G.__lastNumberFontString
+	NS:DisplayText(nil, "303", 20, "classic", nil, false, "Earth Shock", "nameplate1", 1, 1, 1)
+	local capC3 = _G.__lastNumberFontString
+	ok(capC1 and capC2 and capC3 and capC1:IsShown() == false and capC2:IsShown() == true and capC3:IsShown() == true,
+		"classic cap 2: the 3rd spawn recycles the oldest number, keeping the newest two")
+	NS:DisplayText(nil, "111", 20, "classicnumbers", nil, false, "Riptide", "nameplate1", 1, 1, 1)
+	local capN1 = _G.__lastNumberFontString
+	NS:DisplayText(nil, "222", 20, "classicnumbers", nil, false, "Lightning Bolt", "nameplate1", 1, 1, 1)
+	local capN2 = _G.__lastNumberFontString
+	NS:DisplayText(nil, "333", 20, "classicnumbers", nil, false, "Earth Shock", "nameplate1", 1, 1, 1)
+	local capN3 = _G.__lastNumberFontString
+	ok(capN1 and capN2 and capN3 and capN1:IsShown() == false and capN2:IsShown() == true and capN3:IsShown() == true,
+		"classicnumbers cap 2: the 3rd spawn recycles the oldest number, keeping the newest two")
+	NS.db.profile.animations.classicMaxNumbers = 0
+	NS.db.profile.animations.classicNumbersMaxNumbers = 0
 
 	-- Restore shared state for anything after this section.
 	_G.__now = _G.__now + 5
@@ -4987,25 +5045,26 @@ end)()
 		and math.abs((critFs.shadow._scale or 1) - (critFs._scale or 1)) < 0.001 and (critFs._scale or 1) > 1.1,
 		"crit shadow scale follows the pop scale")
 
-	-- Miss/dodge/parry pop: a LibAnimate-driven miss carries the pop as SCALE
-	-- keyframes, never the legacy SetTextHeight ramp as well (double-driving the
-	-- number is what desynced its sibling shadow). The shadow mirrors the scale.
+	-- Miss/dodge/parry: no crit pop. A miss dispatches with pow = false, so it runs
+	-- the pop-free Miss variant (no scale keyframes) and its sibling shadow stays in
+	-- lockstep at one scale instead of chasing a scale it cannot follow exactly.
 	flushAll()
 	local popSavedShadow = NS.db.profile.textShadow
 	NS.db.profile.textShadow = true
 	local popT0 = _G.__now
-	NS:DisplayText(nil, "DODGE", 20, "verticalUp", nil, true, nil, "nameplate1", 1, 1, 1, "miss")
+	NS:DisplayText(nil, "DODGE", 20, "verticalUp", nil, false, nil, "nameplate1", 1, 1, 1, "miss")
 	local popFs = _G.__lastNumberFontString
 	_G.__now = popT0 + 0.04
 	tickDriver()
 	pcall(finalTick, NS.frame)
-	ok(popFs and popFs.pow == true and popFs.usesLibAnimate,
-		"miss pop is LibAnimate-driven")
+	ok(popFs and popFs.pow == false and popFs.usesLibAnimate,
+		"miss runs LibAnimate-driven without the crit pop")
 	ok(popFs and popFs._textHeight == nil,
-		"miss pop never writes text height (legacy ramp skipped)")
-	ok(popFs and popFs.shadow and popFs.shadow._scale ~= nil and (popFs._scale or 1) > 1.1
+		"miss never writes text height (legacy ramp skipped)")
+	ok(popFs and popFs.critScaled == nil, "miss never marks critScaled")
+	ok(popFs and popFs.shadow and popFs.shadow._scale ~= nil and (popFs._scale or 1) <= 1.001
 		and math.abs((popFs.shadow._scale or 1) - (popFs._scale or 1)) < 0.001,
-		"miss shadow scale mirrors the number's pop scale",
+		"miss keeps scale 1 and the shadow in lockstep (no pop)",
 		("shadow=%s number=%s"):format(tostring(popFs and popFs.shadow and popFs.shadow._scale),
 			tostring(popFs and popFs._scale)))
 	NS.db.profile.textShadow = popSavedShadow
@@ -5036,7 +5095,7 @@ end)()
 	end
 	flushAll()
 	local missT0 = _G.__now
-	NS:DisplayText(nil, "MISS", 20, "verticalUp", nil, true, nil, "nameplate1", 1, 1, 1, "miss")
+	NS:DisplayText(nil, "MISS", 20, "verticalUp", nil, false, nil, "nameplate1", 1, 1, 1, "miss")
 	local missFs = _G.__lastNumberFontString
 	ok(missFs and definitionOf(missFs) == libAnimate:GetAnimationInfo("nsctVerticalUpMiss"),
 		"miss on verticalUp dispatch selects the hold Miss variant")

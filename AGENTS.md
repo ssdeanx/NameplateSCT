@@ -3,7 +3,7 @@
 Orientation for any agent or automation session working in this repository.
 
 NameplateSCT — a World of Warcraft addon that draws scrolling combat text on nameplates or a
-screen area. Version 1.79. Read `CHANGELOG.md` first: its newest entry is the current state.
+screen area. Version 1.80. Read `CHANGELOG.md` first: its newest entry is the current state.
 
 ## 1. Verification workflow (LSP-first)
 
@@ -22,7 +22,7 @@ During implementation, use the language server as the fast inner loop:
 | Command | Proves | Expected |
 | :--- | :--- | :--- |
 | `wowlua_ls check .` | final whole-addon diagnostic pass | `No errors or warnings` (13 files, 50 library files skipped) |
-| `bash Tests/run.sh` | runtime behaviour | `774 checks, 0 failed` (plus `Tests/harness/classic_client_test.lua`) |
+| `bash Tests/run.sh` | runtime behaviour | `783 checks, 0 failed` (plus `Tests/harness/classic_client_test.lua`) |
 | `luac5.1 -p <file>` | syntax per changed file, or all Lua files for release | silent |
 
 Run all three once the code is stable and before claiming a change works. `luacheck` is
@@ -119,7 +119,7 @@ wowlua_ls -h                      # all subcommands
 
 | Path | Responsibility |
 | :--- | :--- |
-| `NameplateSCT.lua` | DB defaults + migration, both combat paths, display, animation loop, filters, legacy AceConfig menu. Top-level locals live in `ANIM_CONST` / `ATTR_CONST` / `attrState` tables (133 slots), never as loose file locals. |
+| `NameplateSCT.lua` | DB defaults + migration, both combat paths, display, animation loop, filters, legacy AceConfig menu. Top-level locals live in `ANIM_CONST` / `ATTR_CONST` / `attrState` tables (152 slots at 1.80), never as loose file locals. |
 | `Data/Spells.lua` | spell families, Forever ranks, school bitmasks (`spells.schoolMaskFor`) and multi-hit AoE set. Loaded after `NameplateSCT.lua` on every client; tables resolve unlisted IDs by spell name. |
 | `Options/Widgets.lua` | brand palette `W.C`, painting, text, switch, slider, cycle row, edit box, `W.MultiLineBox` (ScrollFrame-clipped multiline box), scroll page |
 | `Options/Settings.lua` | the `/nsct` window: dashboard + pages, all writing `db.profile` |
@@ -158,11 +158,13 @@ applicable) → `DisplayText` (resolve plate or screen-area anchor) → `Animate
   colour, crit sizing and crit animations therefore work on Forever; they are not combat-log-only.
 - **The main chunk is on Lua 5.1's 200-local ceiling.** Adding three file-level locals in 1.73
   broke loading with `main function has more than 200 local variables` (the harness reports it at
-  its first `dofile`). As of 1.79 the main chunk uses 133 top-level local slots: animation
-  fallbacks live in `ANIM_CONST`, attribution timing/action constants in `ATTR_CONST`,
-  attribution state in `attrState`, spell tables on `NameplateSCT.spells` (`Data/Spells.lua`),
-  and swing state in `swingCarry`. New file-level state must be folded into one of those
-  tables; a new loose `local` costs a slot for the whole chunk.
+  its first `dofile`). As of 1.80 the main chunk uses 152 top-level local slots (`luac5.1 -l`
+  reports `locals (152)` for the main function): animation fallbacks live in `ANIM_CONST`,
+  attribution timing/action constants in `ATTR_CONST`, attribution state in `attrState`, spell
+  tables on `NameplateSCT.spells` (`Data/Spells.lua`), and swing state in `swingCarry`. New
+  file-level state must be folded into one of those tables; a new loose `local` costs a slot for
+  the whole chunk. (The earlier "133 slots" figure was from the 1.79 cleanup intent, not the
+  binary's count — trust `luac5.1 -l`.)
 - `UNIT_COMBAT` carries no attacker, so attribution on the restricted path is made only from plain
   signals: your casts, your auras, threat, and `C_SwingTimer`'s `PLAYER_SWING`. Two rules in
   `isYourDamageOrMiss` are easy to weaken by accident: a strict white hit is admitted only while a
