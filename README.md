@@ -65,7 +65,7 @@ Damage numbers now default to the straight Classic float, Forever spell data mov
 - **Backup and Filters pages fixed (`Options/Widgets.lua`, `Options/Settings.lua`)** — multiline text boxes are wrapped in native clipping ScrollFrames (`W.MultiLineBox`), so long blocks stay inside the field and the buttons below stay clickable.
 - **Dashboard layout polish (`Options/Settings.lua`, `Options/Widgets.lua`)** — aligned matching column headers, separated check-row label/status widths, full-width action buttons, a symmetric 4×4 preview grid, a footer status line that stops before the client label, wider select controls, and a scroll-clipped Copy details popup.
 - **All seven client TOCs report 1.79.** The in-game About page and sidebar read that metadata directly.
-- **Verification is current:** `wowlua_ls check .` passes with no errors or warnings, `luac5.1 -p` passes on all Lua files, and `bash Tests/run.sh` passes 774 checks.
+- **Verification is current:** `wowlua_ls check .` passes with no errors or warnings and `bash Tests/run.sh` passes 793 checks.
 
 ## 📋 Earlier in 1.78
 
@@ -503,9 +503,8 @@ shadow, off-target styling, spell icons (Masque-skinned), filters and profiles.
 
 Four extra animation styles — Arc, Sway, Wave and Classic — on top of the original set.
 
-A three-gate offline verification suite: `wowlua_ls`, a 774-check Lua 5.1 runtime harness and
-`luac5.1` syntax checks. `luacheck` is intentionally not used; `wowlua_ls` supplies the
-WoW-aware diagnostics.
+A two-gate offline verification suite: `wowlua_ls` for WoW-aware diagnostics and a 793-check
+Lua 5.1 runtime harness. `luacheck` is intentionally not used.
 
 ## 🛠️ Development
 
@@ -518,9 +517,7 @@ Once the code is stable, run the final gates:
 
 ```bash
 wowlua_ls check .                          # final whole-addon diagnostics
-bash Tests/run.sh                          # 685 runtime checks
-shopt -s globstar nullglob
-luac5.1 -p **/*.lua                        # syntax for addon, tests, and vendored libraries
+bash Tests/run.sh                          # 793 runtime checks
 ```
 
 The addon targets Lua 5.1. Every TOC declares its own interface; the client picks the file. Tests

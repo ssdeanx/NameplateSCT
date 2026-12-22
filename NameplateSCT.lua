@@ -1577,9 +1577,11 @@ end
 
 -- Hand the shadow to the LibAnimate driver for this number's running animation: the
 -- driver then applies the number's own eased scale and alpha to it on every frame, in
--- the same write, instead of us sampling the number back a pass later. Alpha is
--- multiplied by the shadow's own opacity so the two settings compose. The one immediate
--- mirror keeps the spawn frame exact (Animate already applied keyframe 1 synchronously).
+-- the same write, instead of us sampling the number back a pass later. The link is
+-- attached even while shadows are off: the toggle and opacity are read live in
+-- AnimationOnUpdate (refreshShadowLink), so flipping them mid-animation takes effect
+-- immediately instead of leaving a stale spawn-time snapshot. The one immediate mirror
+-- keeps the spawn frame exact (Animate already applied keyframe 1 synchronously).
 ---@param fontString NameplateSCTFontString
 local function linkShadow(fontString)
 	local shadow = fontString.shadow
@@ -1587,12 +1589,33 @@ local function linkShadow(fontString)
 	if not shadow or not libAnimate then return end
 	local state = libAnimate.activeAnimations[fontString]
 	if not state then return end
-	local profile = NameplateSCT.db.profile
-	if not profile.textShadow then return end
 	state.linkedScale = shadow
 	state.linkedAlpha = shadow
+	state.linkedAlphaMul = NameplateSCT.db.profile.shadow.alpha or 1
+	syncShadow(fontString)
+end
+
+-- Keep a running number's shadow link in step with the live settings. The driver only
+-- sees the multiplier stored on the state, so a changed opacity is copied here each
+-- frame; turning shadows off detaches the link and hides the shadow at once (the next
+-- spawn re-links through linkShadow). Cheap: only active LibAnimate numbers.
+---@param fontString NameplateSCTFontString
+---@param profile table
+local function refreshShadowLink(fontString, profile)
+	local shadow = fontString.shadow
+	if not shadow then return end
+	local libAnimate = NameplateSCT.libAnimate
+	local state = libAnimate and libAnimate.activeAnimations[fontString]
+	if not state or state.linkedAlpha ~= shadow then return end
+	if not profile.textShadow then
+		state.linkedScale = nil
+		state.linkedAlpha = nil
+		state.linkedAlphaMul = nil
+		shadow:SetScale(1)
+		shadow:SetAlpha(0)
+		return
+	end
 	state.linkedAlphaMul = profile.shadow.alpha or 1
-	syncShadow(fontString, profile)
 end
 
 -- Exported for the settings window, which renders its own preview with the same rules.
@@ -2738,10 +2761,12 @@ local function AnimationOnUpdate()
 					end
 				end
 
-				-- Keep the sibling shadow on the number's exact scale for the LEGACY
-				-- (non-LibAnimate) height pop above. LibAnimate-driven numbers are shadowed
-				-- by the driver itself in the same write (linkShadow), so they skip here.
-				if useShadow and not fontString.usesLibAnimate then
+				-- Shadows: LibAnimate numbers are shadowed by the driver itself in the
+				-- same write (linkShadow), so here only its live link is refreshed; the
+				-- LEGACY height pop is mirrored directly.
+				if fontString.usesLibAnimate then
+					refreshShadowLink(fontString, profile)
+				elseif useShadow then
 					syncShadow(fontString, profile)
 				end
 
@@ -2988,7 +3013,7 @@ function NameplateSCT:LayoutClassicGroup(anchorFrame, style, newFontString)
 		-- ClassicNumbers' own cluster layout (GetLayoutShapeOffset "diamond"): slot k
 		-- sits on a diamond pattern around the anchor, repeated in wider rings past the
 		-- pattern, stepped by the measured text box instead of a fixed 68px column.
-		local spacingScale = self.db.profile.animations.classicSpacingScale or 0.8
+		local spacingScale = math.min(2, math.max(0.4, tonumber(self.db.profile.animations.classicSpacingScale) or 0.8))
 		local maxHeight, maxWidth = classicTextExtent(group, countTotal)
 
 		-- The original's shape maths: steps from the measured text box, scaled by the
@@ -3005,7 +3030,7 @@ function NameplateSCT:LayoutClassicGroup(anchorFrame, style, newFontString)
 		-- The classic preset scatters rapid hits into the diamond ClassicFCT draws
 		-- (same pattern, wider slots) instead of one column, so numbers never overlap.
 		-- Its own spacing slider (default 1.0) widens or tightens the whole pile.
-		local spacingScale = self.db.profile.animations.classicStackSpacing or 1
+		local spacingScale = math.min(2, math.max(0.4, tonumber(self.db.profile.animations.classicStackSpacing) or 1))
 		local maxHeight, maxWidth = classicTextExtent(group, countTotal)
 		local stepBase = math.max(maxWidth, maxHeight)
 		local widthStep = math.max(ANIM_CONST.classicStackMinWidth, stepBase * ANIM_CONST.classicStackWidth)

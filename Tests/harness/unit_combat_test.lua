@@ -54,8 +54,10 @@ local function NewRegion(kind)
 	region.GetStringHeight = function() return _G.__stringHeight or 12 end
 	-- Measured label width for the OpenSelect sizing path: ~7px per Latin glyph, one
 	-- full-width cell per CJK run (bytes >= 0x80 count once per 3-byte character).
+	-- Like GetStringHeight above, a secret text yields a secret measurement on the client.
 	region.GetStringWidth = function(self)
 		local text = self._text or ""
+		if issecretvalue(text) then return SECRET end
 		local width = 0
 		for i = 1, #text do
 			local byte = text:byte(i)
@@ -198,8 +200,12 @@ ChatFontNormal = NewRegion("fontobject")
 -- Secret predicates: restrictions are ON, so hasSecretRestrictions is true. Values are
 -- plain unless a test marks them.
 local SECRET = setmetatable({}, { __tostring = function() return "<secret>" end })
-issecretvalue = function(value) return value == SECRET end
-canaccessvalue = function(value) return value ~= SECRET end
+-- Secret values come in two shapes: an opaque table, and a STRING-typed amount (the client's
+-- type() reports "string"), which is exactly the shape that made the old
+-- type(text) == "string" branch concatenate it. Both are marked secret here so a regression
+-- to unguarded concatenation raises on the string one.
+issecretvalue = function(value) return value == SECRET or value == "1234" end
+canaccessvalue = function(value) return value ~= SECRET and value ~= "1234" end
 
 C_Secrets = { HasSecretRestrictions = function() return true end }
 C_CombatLog = { IsCombatLogRestricted = function() return true end }
@@ -4420,11 +4426,36 @@ NS.db.profile.attributionMode = "strict"
 	_G.__now = _G.__now + 10
 	tickAllT6()
 	for _, secretStyle in ipairs({ "classic", "classicnumbers" }) do
-		local secretOk, secretErr = pcall(function()
-			NS:DisplayText(nil, SECRET, 20, secretStyle, nil, false, "Riptide", "nameplate1", 1, 1, 1)
-			NS:DisplayText(nil, "10", 20, secretStyle, nil, false, "Riptide", "nameplate1", 1, 1, 1)
-		end)
-		ok(secretOk, secretStyle .. " layout handles a secret amount without concatenating it", secretErr)
+		for _, case in ipairs({ { SECRET, "table-typed" }, { "1234", "string-typed" } }) do
+			_G.__now = _G.__now + 10
+			tickAllT6()
+			-- Size 8 keeps the group's measured width under the fallback: for a 4-char
+			-- secret the fallback is 4 * 8 * 0.6 = 19.2px, so if it were ever computed the
+			-- step would rise off its floor; at size 20 the measured width masks it.
+			local secretOk, secretErr = pcall(function()
+				NS:DisplayText(nil, case[1], 8, secretStyle, nil, false, "Riptide", "nameplate1", 1, 1, 1)
+			end)
+			local secretFs = _G.__lastNumberFontString
+			pcall(function()
+				NS:DisplayText(nil, "1", 8, secretStyle, nil, false, "Riptide", "nameplate1", 1, 1, 1)
+			end)
+			ok(secretOk, secretStyle .. " layout handles a " .. case[2] ..
+				" secret amount without concatenating it", secretErr)
+			-- A plain Lua string cannot raise on concat in the harness, so check the
+			-- CONSEQUENCE: if the secret text were length-counted, its 4 chars * 20 * 0.6
+			-- = 48px fallback would widen the diamond step past the floor. The older
+			-- number must sit at the floor (16.8 for classicnumbers, 32 for classic).
+			local floorStep = secretStyle == "classic" and 32 or 16.8
+			local laneX = secretFs and secretFs.classicLaneX
+			ok(laneX ~= nil and math.abs(laneX - floorStep) < 0.001,
+				secretStyle .. " never measures a " .. case[2] .. " secret amount",
+				tostring(laneX))
+			-- The fallback (longest line * size * 0.6) would be 48px for a 4-char secret,
+			-- well past the floor: a measured secret lane above the floor proves it ran.
+			ok(laneX ~= nil and laneX <= floorStep + 0.001,
+				secretStyle .. " secret text never reaches the fallback width",
+				tostring(laneX))
+		end
 	end
 
 	-- Restore shared state for anything after this section.
