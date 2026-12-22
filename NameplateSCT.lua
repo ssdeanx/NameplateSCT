@@ -1577,11 +1577,12 @@ end
 
 -- Hand the shadow to the LibAnimate driver for this number's running animation: the
 -- driver then applies the number's own eased scale and alpha to it on every frame, in
--- the same write, instead of us sampling the number back a pass later. The link is
--- attached even while shadows are off: the toggle and opacity are read live in
--- AnimationOnUpdate (refreshShadowLink), so flipping them mid-animation takes effect
--- immediately instead of leaving a stale spawn-time snapshot. The one immediate mirror
--- keeps the spawn frame exact (Animate already applied keyframe 1 synchronously).
+-- the same write, instead of us sampling the number back a pass later. The link stays
+-- attached while shadows are off, and the toggle and opacity are read live each frame
+-- (refreshShadowLink below, stored on ANIM_CONST so it costs no loose local), so
+-- flipping them mid-animation takes effect immediately instead of relying on a
+-- stale spawn-time snapshot. The one immediate mirror keeps the spawn frame exact
+-- (Animate already applied keyframe 1 synchronously).
 ---@param fontString NameplateSCTFontString
 local function linkShadow(fontString)
 	local shadow = fontString.shadow
@@ -1597,24 +1598,27 @@ end
 
 -- Keep a running number's shadow link in step with the live settings. The driver only
 -- sees the multiplier stored on the state, so a changed opacity is copied here each
--- frame; turning shadows off detaches the link and hides the shadow at once (the next
--- spawn re-links through linkShadow). Cheap: only active LibAnimate numbers.
+-- frame. When shadows are off the link stays attached but the shadow is held invisible;
+-- turning them back on reconnects the SAME running animation instead of leaving the
+-- shadow detached for the rest of its life. Cheap: only active LibAnimate numbers.
 ---@param fontString NameplateSCTFontString
 ---@param profile table
-local function refreshShadowLink(fontString, profile)
+ANIM_CONST.refreshShadowLink = function(fontString, profile)
 	local shadow = fontString.shadow
 	if not shadow then return end
 	local libAnimate = NameplateSCT.libAnimate
 	local state = libAnimate and libAnimate.activeAnimations[fontString]
-	if not state or state.linkedAlpha ~= shadow then return end
+	if not state then return end
+	-- The link fields are the identity of "this animation is mine": anything else
+	-- (never linked, or a state recycled by a newer animation) is not ours to touch.
+	if state.linkedAlpha ~= nil and state.linkedAlpha ~= shadow then return end
 	if not profile.textShadow then
-		state.linkedScale = nil
-		state.linkedAlpha = nil
-		state.linkedAlphaMul = nil
 		shadow:SetScale(1)
 		shadow:SetAlpha(0)
 		return
 	end
+	state.linkedScale = shadow
+	state.linkedAlpha = shadow
 	state.linkedAlphaMul = profile.shadow.alpha or 1
 end
 
@@ -2765,7 +2769,7 @@ local function AnimationOnUpdate()
 				-- same write (linkShadow), so here only its live link is refreshed; the
 				-- LEGACY height pop is mirrored directly.
 				if fontString.usesLibAnimate then
-					refreshShadowLink(fontString, profile)
+					ANIM_CONST.refreshShadowLink(fontString, profile)
 				elseif useShadow then
 					syncShadow(fontString, profile)
 				end
@@ -3022,9 +3026,9 @@ function NameplateSCT:LayoutClassicGroup(anchorFrame, style, newFontString)
 		-- glyph set can never squeeze numbers onto each other.
 		local stepBase = math.max(maxWidth, maxHeight)
 		local widthStep = math.max(ANIM_CONST.classicMinWidthStep, stepBase * ANIM_CONST.classicWidthFactor)
-			* ANIM_CONST.classicWidthInset * (spacingScale / 0.8)
+			* ANIM_CONST.classicWidthInset * (spacingScale / 0.7)
 		local heightStep = math.max(ANIM_CONST.classicMinHeightStep, maxHeight * ANIM_CONST.classicHeightFactor)
-			* ANIM_CONST.classicHeightInset * (spacingScale / 0.8)
+			* ANIM_CONST.classicHeightInset * (spacingScale / 0.7)
 		placeClassicDiamond(group, countTotal, newFontString, widthStep, heightStep, 0.14)
 	elseif style == "classic" then
 		-- The classic preset scatters rapid hits into the diamond ClassicFCT draws

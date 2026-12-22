@@ -2,9 +2,9 @@
 
 <p style="text-align:center;">**Your damage numbers, on the nameplate they actually landed on.**</p>
 
-<p style="text-align:center;">[![Version](https://img.shields.io/badge/version-1.81-FF8D01?style=for-the-badge)](CHANGELOG.md) [![License](https://img.shields.io/badge/license-MIT-3DA639?style=for-the-badge)](LICENSE) [![Lua](https://img.shields.io/badge/Lua-5.1-2C2D72?style=for-the-badge)](https://www.lua.org/) [![Clients](<https://img.shields.io/badge/WoW-Retail | Classic | Forever-4A90D9?style=for-the-badge>)](#-compatibility) [![Checks](<https://img.shields.io/badge/offline checks-793 passing-3DA639?style=for-the-badge>)](Tests/run.sh) [![Discord](<https://img.shields.io/badge/Discord-Join the server-5865F2?style=for-the-badge&logo=discord&logoColor=white>)](https://discord.gg/xJBnDmv59)</p>
+<p style="text-align:center;">[![Version](https://img.shields.io/badge/version-1.81-FF8D01?style=for-the-badge)](CHANGELOG.md) [![License](https://img.shields.io/badge/license-MIT-3DA639?style=for-the-badge)](LICENSE) [![Lua](https://img.shields.io/badge/Lua-5.1-2C2D72?style=for-the-badge)](https://www.lua.org/) [![Clients](<https://img.shields.io/badge/WoW-Retail | Classic | Forever-4A90D9?style=for-the-badge>)](#-compatibility) [![Checks](<https://img.shields.io/badge/offline checks-803 passing-3DA639?style=for-the-badge>)](Tests/run.sh) [![Discord](<https://img.shields.io/badge/Discord-Join the server-5865F2?style=for-the-badge&logo=discord&logoColor=white>)](https://discord.gg/xJBnDmv59)</p>
 
-**Version 1.81** · MIT · Lua 5.1 · Retail / Classic / Forever · 793 offline checks
+**Version 1.81** · MIT · Lua 5.1 · Retail / Classic / Forever · 803 offline checks
 
 ![NameplateSCT](https://media.forgecdn.net/attachments/2211/911/image-png.png)
 
@@ -65,7 +65,7 @@ Damage numbers now default to the straight Classic float, Forever spell data mov
 - **Backup and Filters pages fixed (`Options/Widgets.lua`, `Options/Settings.lua`)** — multiline text boxes are wrapped in native clipping ScrollFrames (`W.MultiLineBox`), so long blocks stay inside the field and the buttons below stay clickable.
 - **Dashboard layout polish (`Options/Settings.lua`, `Options/Widgets.lua`)** — aligned matching column headers, separated check-row label/status widths, full-width action buttons, a symmetric 4×4 preview grid, a footer status line that stops before the client label, wider select controls, and a scroll-clipped Copy details popup.
 - **All seven client TOCs report 1.79.** The in-game About page and sidebar read that metadata directly.
-- **Verification is current:** `wowlua_ls check .` passes with no errors or warnings and `bash Tests/run.sh` passes 793 checks.
+- **Verification is current:** `wowlua_ls check .` passes with no errors or warnings and `bash Tests/run.sh` passes 803 checks.
 
 ## 📋 Earlier in 1.78
 
@@ -433,7 +433,7 @@ motion if you want more than the rise.
 
 ## 🧪 Quality
 
-🧪 **793 offline checks** drive real events through the combat path: event source, secret values,
+🧪 **803 offline checks** drive real events through the combat path: event source, secret values,
 de-duplication, misses, thresholds, off-target styling, the shadow, the preview, the settings
 audit and the window itself.
 
@@ -503,7 +503,7 @@ shadow, off-target styling, spell icons (Masque-skinned), filters and profiles.
 
 Four extra animation styles — Arc, Sway, Wave and Classic — on top of the original set.
 
-A two-gate offline verification suite: `wowlua_ls` for WoW-aware diagnostics and a 793-check
+A two-gate offline verification suite: `wowlua_ls` for WoW-aware diagnostics and an 803-check
 Lua 5.1 runtime harness. `luacheck` is intentionally not used.
 
 ## 🛠️ Development
@@ -517,7 +517,7 @@ Once the code is stable, run the final gates:
 
 ```bash
 wowlua_ls check .                          # final whole-addon diagnostics
-bash Tests/run.sh                          # 793 runtime checks
+bash Tests/run.sh                          # 803 runtime checks
 ```
 
 The addon targets Lua 5.1. Every TOC declares its own interface; the client picks the file. Tests

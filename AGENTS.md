@@ -22,7 +22,7 @@ During implementation, use the language server as the fast inner loop:
 | Command | Proves | Expected |
 | :--- | :--- | :--- |
 | `wowlua_ls check .` | final whole-addon diagnostic pass | `No errors or warnings` (13 files, 50 library files skipped) |
-| `bash Tests/run.sh` | runtime behaviour | `793 checks, 0 failed` (plus `Tests/harness/classic_client_test.lua`) |
+| `bash Tests/run.sh` | runtime behaviour | `803 checks, 0 failed` (plus `Tests/harness/classic_client_test.lua`) |
 
 Run both once the code is stable and before claiming a change works. `luacheck` is
 intentionally not part of this addon's verification path. If per-file LSP diagnostics and the
