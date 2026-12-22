@@ -22,7 +22,7 @@
 ---@field IsAnimating fun(self: LibAnimate, frame: Frame|FontString): boolean
 ---@field SlideAnchor fun(self: LibAnimate, frame: Frame|FontString, newX: number, newY: number, duration: number)
 
-local MAJOR, MINOR = "LibAnimate", 3
+local MAJOR, MINOR = "LibAnimate", 4
 local lib = LibStub:NewLibrary(MAJOR, MINOR) --[[@as LibAnimate?]]
 if not lib then return end
 

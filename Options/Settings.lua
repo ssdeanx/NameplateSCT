@@ -634,8 +634,16 @@ local function spawnPreviewSample(cell)
 	if cell.style == "fireworks" then
 		duration = profile.animations.fireworksDuration or duration
 	end
+	-- Animate stretches the classic families by classicLingerScale; the next sample must
+	-- wait for that same adjusted lifetime or it restarts the cell mid-animation (same
+	-- clamp as Animate so the two can never disagree).
+	local lifetime = duration
+	if cell.style == "classic" or cell.style == "classicnumbers" then
+		local linger = tonumber(profile.animations.classicLingerScale) or 1.25
+		lifetime = duration * math.max(0.5, math.min(2.5, linger))
+	end
 	NS:Animate(fs, cell.stage, duration, cell.style)
-	cell.nextAt = GetTime() + duration + 0.3
+	cell.nextAt = GetTime() + lifetime + 0.3
 end
 
 local function tickPreviewGrid(container)

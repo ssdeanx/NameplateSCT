@@ -15,7 +15,7 @@
 ### Version & verification
 
 - **All seven NameplateSCT*.toc files report 1.81.**
-- **Verification gates:** `wowlua_ls check .` passes with no errors or warnings (13 files), `bash Tests/run.sh` passes 793 checks with 0 failures (including new checks for driver-only shadow sync, classic linger, the classic spacing slider and secret-amount layout safety), and `luac5.1 -p` passes on every changed Lua file.
+- **Verification gates:** `wowlua_ls check .` passes with no errors or warnings (13 files), `bash Tests/run.sh` passes 803 checks with 0 failures (including new checks for driver-only shadow sync, classic linger, the classic spacing slider, secret-amount layout safety and live shadow reconnect).
 
 ## [1.80] (2026-12-20)
 

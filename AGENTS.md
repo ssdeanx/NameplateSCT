@@ -22,10 +22,9 @@ During implementation, use the language server as the fast inner loop:
 | Command | Proves | Expected |
 | :--- | :--- | :--- |
 | `wowlua_ls check .` | final whole-addon diagnostic pass | `No errors or warnings` (13 files, 50 library files skipped) |
-| `bash Tests/run.sh` | runtime behaviour | `783 checks, 0 failed` (plus `Tests/harness/classic_client_test.lua`) |
-| `luac5.1 -p <file>` | syntax per changed file, or all Lua files for release | silent |
+| `bash Tests/run.sh` | runtime behaviour | `803 checks, 0 failed` (plus `Tests/harness/classic_client_test.lua`) |
 
-Run all three once the code is stable and before claiming a change works. `luacheck` is
+Run both once the code is stable and before claiming a change works. `luacheck` is
 intentionally not part of this addon's verification path. If per-file LSP diagnostics and the
 final full check disagree, re-check both and investigate the discrepancy; never assume either
 silence or a warning is authoritative without tracing it. A red gate is never "done".

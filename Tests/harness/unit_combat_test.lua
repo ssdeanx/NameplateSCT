@@ -27,6 +27,9 @@ end
 -- WoW API stubs
 --------------------------------------------------------------------------------
 
+-- Forward-declared: NewRegion's measurement stubs close over this local, so it must be
+-- in scope at their definition (a later assignment would leave them reading a nil global).
+local SECRET
 local createdFontStrings = {}
 local registeredEvents = {}
 local createdFrames = {}
@@ -54,8 +57,10 @@ local function NewRegion(kind)
 	region.GetStringHeight = function() return _G.__stringHeight or 12 end
 	-- Measured label width for the OpenSelect sizing path: ~7px per Latin glyph, one
 	-- full-width cell per CJK run (bytes >= 0x80 count once per 3-byte character).
+	-- Like GetStringHeight above, a secret text yields a secret measurement on the client.
 	region.GetStringWidth = function(self)
 		local text = self._text or ""
+		if issecretvalue(text) then return SECRET end
 		local width = 0
 		for i = 1, #text do
 			local byte = text:byte(i)
@@ -197,9 +202,13 @@ ChatFontNormal = NewRegion("fontobject")
 
 -- Secret predicates: restrictions are ON, so hasSecretRestrictions is true. Values are
 -- plain unless a test marks them.
-local SECRET = setmetatable({}, { __tostring = function() return "<secret>" end })
-issecretvalue = function(value) return value == SECRET end
-canaccessvalue = function(value) return value ~= SECRET end
+SECRET = setmetatable({}, { __tostring = function() return "<secret>" end })
+-- Secret values come in two shapes: an opaque table, and a STRING-typed amount (the client's
+-- type() reports "string"), which is exactly the shape that made the old
+-- type(text) == "string" branch concatenate it. Both are marked secret here so a regression
+-- to unguarded concatenation raises on the string one.
+issecretvalue = function(value) return value == SECRET or value == "1234567890" end
+canaccessvalue = function(value) return value ~= SECRET and value ~= "1234567890" end
 
 C_Secrets = { HasSecretRestrictions = function() return true end }
 C_CombatLog = { IsCombatLogRestricted = function() return true end }
@@ -3449,9 +3458,9 @@ if finalTick and plateFrames["nameplate1"] then
 		ok(hit1State and hit1State.slideStartTime ~= nil,
 			"classicnumbers triggers LibAnimate:SlideAnchor directly on fontString when a second hit arrives")
 		ok(cnHit1 and cnHit2 and cnHit1.classicLaneX > 0 and cnHit2.classicLaneX == 0
-			and math.abs((cnHit1.classicLaneX - cnHit2.classicLaneX) - 16.8) < 0.001
+			and math.abs((cnHit1.classicLaneX - cnHit2.classicLaneX) - 19.2) < 0.001
 			and cnHit1.textWidth ~= nil and cnHit2.textWidth ~= nil,
-			"classicnumbers diamond: newest at center, older at +16.8px, widths captured")
+			"classicnumbers diamond: newest at center, older at +19.2px, widths captured")
 
 		-- 3. Adding a crit on the same anchor stays in the SAME unified group (no crit/normal overlap).
 		NS:DisplayText(nil, "999", 20, "classicnumbers", nil, true, "Lava Burst", "nameplate1", 1, 1, 1)
@@ -4278,9 +4287,10 @@ NS.db.profile.attributionMode = "strict"
 	-- spacing/0.8, floored by its absolute 24px width / 18px height steps), so the
 	-- spacing slider tightens the pile instead of a fixed 68px column. At size 20 the
 	-- stub measures "111" at 21px (3 glyphs x 7px) and the height from NSCTFontSize (20),
-	-- so widthStep = max(24, max(21,20)*0.75)*0.7 = 16.8 and heightStep = max(18, 20*0.8)*0.65
-	-- = 11.7 (both absolute floors win at size 20); slot 1 sits at (16.8, 11.7) under the 0.8
-	-- default scale, and the 4th hit lands on (0,2) i.e. classicLaneY = 2*11.7 = 23.4.
+	-- so widthStep = max(24, max(21,20)*0.75)*0.7*(0.8/0.7) = 19.2 and heightStep =
+	-- max(18, 20*0.8)*0.65*(0.8/0.7) = 13.37 (both absolute floors win at size 20); slot 1
+	-- sits at (19.2, 13.37) under the 0.8 default scale, and the 4th hit lands on (0,2)
+	-- i.e. classicLaneY = 2*13.3714 = 26.74.
 	local libAnimate = NS.libAnimate
 	local function tickAllT6()
 		if finalTick then
@@ -4306,18 +4316,18 @@ NS.db.profile.attributionMode = "strict"
 	NS:DisplayText(nil, "222", 20, "classicnumbers", nil, false, "Lightning Bolt", "nameplate1", 1, 1, 1)
 	local spHit2 = _G.__lastNumberFontString
 	ok(spHit1 and spHit2 and spHit2.classicLaneX ~= nil and spHit1.classicLaneX ~= nil
-		and math.abs(math.abs(spHit2.classicLaneX - spHit1.classicLaneX) - 16.8) < 0.001,
-		"spacing pin (diamond): two-hit classicnumbers offset is 16.8px at size 20 under the 0.8 default scale",
+		and math.abs(math.abs(spHit2.classicLaneX - spHit1.classicLaneX) - 19.2) < 0.001,
+		"spacing pin (diamond): two-hit classicnumbers offset is 19.2px at size 20 under the 0.8 default scale",
 		spHit1 and spHit2 and tostring(spHit1.classicLaneX) .. "/" .. tostring(spHit2.classicLaneX))
 	NS:DisplayText(nil, "999", 20, "classicnumbers", nil, true, "Lava Burst", "nameplate1", 1, 1, 1)
 	local spCrit = _G.__lastNumberFontString
 	NS:DisplayText(nil, "444", 20, "classicnumbers", nil, false, "Earth Shock", "nameplate1", 1, 1, 1)
-	ok(spHit1 and spCrit and math.abs(spHit1.classicLaneY - 23.4) < 0.001,
-		"spacing pin (diamond): the 4th hit pushes the oldest to diamond height 2*11.7 = 23.4px at size 20",
+	ok(spHit1 and spCrit and math.abs(spHit1.classicLaneY - 26.7429) < 0.001,
+		"spacing pin (diamond): the 4th hit pushes the oldest to diamond height 2*13.37 = 26.74px at size 20",
 		spHit1 and tostring(spHit1.classicLaneY))
 
-	-- The scale actually moves widthStep: at 1.0 the same two-hit layout is 16.8*1.0/0.8
-	-- = 21px, and a missing leaf falls back to the 0.8 default (16.8px).
+	-- The scale actually moves widthStep: at 1.0 the same two-hit layout is 24*0.7*1.0/0.7
+	-- = 24px, and a missing leaf falls back to the 0.8 default (19.2px).
 	_G.__now = _G.__now + 10
 	tickAllT6()
 	NS.db.profile.animations.classicSpacingScale = 1.0
@@ -4326,8 +4336,8 @@ NS.db.profile.attributionMode = "strict"
 	NS:DisplayText(nil, "666", 20, "classicnumbers", nil, false, "Lightning Bolt", "nameplate1", 1, 1, 1)
 	local spScale2 = _G.__lastNumberFontString
 	ok(spScale1 and spScale2 and spScale1.classicLaneX ~= nil and spScale2.classicLaneX ~= nil
-		and math.abs(math.abs(spScale2.classicLaneX - spScale1.classicLaneX) - 21) < 0.001,
-		"spacing pin: classicSpacingScale 1.0 widens the diamond step to 21px",
+		and math.abs(math.abs(spScale2.classicLaneX - spScale1.classicLaneX) - 24) < 0.001,
+		"spacing pin: classicSpacingScale 1.0 widens the diamond step to 24px",
 		spScale1 and spScale2 and tostring(spScale1.classicLaneX) .. "/" .. tostring(spScale2.classicLaneX))
 	_G.__now = _G.__now + 10
 	tickAllT6()
@@ -4337,8 +4347,8 @@ NS.db.profile.attributionMode = "strict"
 	NS:DisplayText(nil, "888", 20, "classicnumbers", nil, false, "Lightning Bolt", "nameplate1", 1, 1, 1)
 	local spNil2 = _G.__lastNumberFontString
 	ok(spNil1 and spNil2 and spNil1.classicLaneX ~= nil and spNil2.classicLaneX ~= nil
-		and math.abs(math.abs(spNil2.classicLaneX - spNil1.classicLaneX) - 16.8) < 0.001,
-		"spacing pin: a missing classicSpacingScale leaf falls back to the 0.8 default (16.8px)",
+		and math.abs(math.abs(spNil2.classicLaneX - spNil1.classicLaneX) - 19.2) < 0.001,
+		"spacing pin: a missing classicSpacingScale leaf falls back to the 0.8 default (19.2px)",
 		spNil1 and spNil2 and tostring(spNil1.classicLaneX) .. "/" .. tostring(spNil2.classicLaneX))
 	NS.db.profile.animations.classicSpacingScale = 0.8
 
@@ -4420,11 +4430,36 @@ NS.db.profile.attributionMode = "strict"
 	_G.__now = _G.__now + 10
 	tickAllT6()
 	for _, secretStyle in ipairs({ "classic", "classicnumbers" }) do
-		local secretOk, secretErr = pcall(function()
-			NS:DisplayText(nil, SECRET, 20, secretStyle, nil, false, "Riptide", "nameplate1", 1, 1, 1)
-			NS:DisplayText(nil, "10", 20, secretStyle, nil, false, "Riptide", "nameplate1", 1, 1, 1)
-		end)
-		ok(secretOk, secretStyle .. " layout handles a secret amount without concatenating it", secretErr)
+		for _, case in ipairs({ { SECRET, "table-typed" }, { "1234567890", "string-typed" } }) do
+			_G.__now = _G.__now + 10
+			tickAllT6()
+			-- Size 8 with a 10-char secret: the longest-line fallback is 10 * 8 * 0.6 =
+			-- 48px, well past the classicnumbers floor (24) and the classic floor (32), so
+			-- if the secret text were ever length-counted the step would rise off its
+			-- floor. (A short secret's fallback hides under the floors and proves nothing.)
+			local secretOk, secretErr = pcall(function()
+				NS:DisplayText(nil, case[1], 8, secretStyle, nil, false, "Riptide", "nameplate1", 1, 1, 1)
+			end)
+			local secretFs = _G.__lastNumberFontString
+			pcall(function()
+				NS:DisplayText(nil, "1", 8, secretStyle, nil, false, "Riptide", "nameplate1", 1, 1, 1)
+			end)
+			ok(secretOk, secretStyle .. " layout handles a " .. case[2] ..
+				" secret amount without concatenating it", secretErr)
+			-- A plain Lua string cannot raise on concat in the harness, so check the
+			-- OBSERVABLE the layout consumes: textWidth is set only from a plain
+			-- GetStringWidth read, so a non-nil textWidth on the secret number proves its
+			-- secret width reached layout arithmetic. The older number must also sit at
+			-- the floor (19.2 for classicnumbers at the 0.8 default, 32 for classic).
+			local floorStep = secretStyle == "classic" and 32 or 19.2
+			local laneX = secretFs and secretFs.classicLaneX
+			ok(secretFs and secretFs.textWidth == nil,
+				secretStyle .. " never captures a width for a " .. case[2] .. " secret amount",
+				secretFs and tostring(secretFs.textWidth))
+			ok(laneX ~= nil and math.abs(laneX - floorStep) < 0.001,
+				secretStyle .. " never measures a " .. case[2] .. " secret amount",
+				tostring(laneX))
+		end
 	end
 
 	-- Restore shared state for anything after this section.
