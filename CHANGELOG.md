@@ -1,5 +1,22 @@
 # NameplateSCT
 
+## [1.81] (2026-12-22)
+
+### Classic spacing & linger, exact crit-shadow sync
+
+- **Crit shadow is now animated by the same keyframes as its number (NameplateSCT.lua, Libs/LibAnimate/LibAnimate.lua)** — the shadow used to be kept in step by reading the number's scale back in the addon's own OnUpdate, but LibAnimate writes that scale in a separate OnUpdate, so whenever the addon updated first the shadow trailed by one frame — the "barely out of sync" artifact on crit pops. A running animation can now carry a linked region (`linkedScale` / `linkedAlpha` / `linkedAlphaMul`), and the driver writes the same eased scale and alpha to the shadow in the same statement that writes the number. The addon hands its shadow to the animation when it starts (`linkShadow`), mirrors the first keyframe immediately, and keeps the shadow invisible while a classic stagger delay holds the number at alpha 0.
+- **ClassicNumbers spacing loosened (NameplateSCT.lua)** — the diamond step factors are now named constants with larger floors (24px width / 18px height), so the default 0.8 spacing reads as a looser pile than before. The ClassicNumbers spacing slider now goes to 2.0.
+- **Classic spacing slider (NameplateSCT.lua, Options/Settings.lua, Locales/*.lua)** — new "Classic spacing" slider (0.4-2.0) for the classic preset's diamond, which previously had no spacing option at all; both classic styles now expose their own spacing control on the Animations page and the dashboard quick controls.
+- **Classic linger (NameplateSCT.lua, Options/Settings.lua, Locales/*.lua)** — new "Classic: linger" multiplier (0.5-2.5, default 1.25) stretches the classic and classicnumbers lifetime on top of the global animation speed, so those numbers stay readable longer without slowing every other style. It applies to combat, overkill, heals and the live preview alike.
+- **Classic layout made secret-safe and de-duplicated (NameplateSCT.lua)** — the diamond measurement and placement were duplicated between the two classic branches and measured text with `type(text) == "string"` alone; a secret amount is still a string to `type()`, so concatenating it would raise on Forever. One shared `classicTextExtent` now measures only plain text (`canaccessvalue` + `isSecretValue`), and one `placeClassicDiamond` places both styles.
+- **What's New 1.81 (Options/Settings.lua, Locales/enUS.lua, Locales/zhCN.lua, Locales/zhTW.lua)** — the popup now carries the 1.81 release notes (exact crit-shadow sync, classic spacing, linger and the secret-safe classic layout) dated 2026-12-22, translated in English, Simplified Chinese and Traditional Chinese, instead of the stale 1.79 card.
+- **Shadow sync hoists the profile (NameplateSCT.lua)** — the per-frame shadow sync and the legacy pop no longer re-read the saved-variable profile for every number every frame; the OnUpdate's already-resolved profile is passed in.
+
+### Version & verification
+
+- **All seven NameplateSCT*.toc files report 1.81.**
+- **Verification gates:** `wowlua_ls check .` passes with no errors or warnings (13 files), `bash Tests/run.sh` passes 793 checks with 0 failures (including new checks for driver-only shadow sync, classic linger, the classic spacing slider and secret-amount layout safety), and `luac5.1 -p` passes on every changed Lua file.
+
 ## [1.80] (2026-12-20)
 
 ### Diamond classic layouts, next-swing zero fix & roster caps

@@ -1312,7 +1312,11 @@ local function buildDashboard(content)
 		function(value) return ("%d"):format(value) end)
 	y = slider(content, y, "Fireworks duration", "animations.fireworksDuration", 0.2, 5, 0.1,
 		function(value) return ("%.1fs"):format(value) end)
-	y = slider(content, y, "ClassicNumbers spacing", "animations.classicSpacingScale", 0.4, 1.5, 0.05,
+	y = slider(content, y, "ClassicNumbers spacing", "animations.classicSpacingScale", 0.4, 2, 0.05,
+		function(value) return ("%.2fx"):format(value) end)
+	y = slider(content, y, "Classic spacing", "animations.classicStackSpacing", 0.4, 2, 0.05,
+		function(value) return ("%.2fx"):format(value) end)
+	y = slider(content, y, "Classic: linger", "animations.classicLingerScale", 0.5, 2.5, 0.05,
 		function(value) return ("%.2fx"):format(value) end)
 	y = slider(content, y, "Classic: max numbers on screen", "animations.classicMaxNumbers", 0, 30, 1,
 		function(value) return ("%d"):format(value) end)
@@ -1722,7 +1726,11 @@ local function buildAnimations(content)
 		function(value) return ("%d"):format(value) end)
 	y = slider(content, y, "Fireworks duration", "animations.fireworksDuration", 0.2, 5, 0.1,
 		function(value) return ("%.1fs"):format(value) end)
-	y = slider(content, y, "ClassicNumbers spacing", "animations.classicSpacingScale", 0.4, 1.5, 0.05,
+	y = slider(content, y, "ClassicNumbers spacing", "animations.classicSpacingScale", 0.4, 2, 0.05,
+		function(value) return ("%.2fx"):format(value) end)
+	y = slider(content, y, "Classic spacing", "animations.classicStackSpacing", 0.4, 2, 0.05,
+		function(value) return ("%.2fx"):format(value) end)
+	y = slider(content, y, "Classic: linger", "animations.classicLingerScale", 0.5, 2.5, 0.05,
 		function(value) return ("%.2fx"):format(value) end)
 	y = slider(content, y, "Classic: max numbers on screen", "animations.classicMaxNumbers", 0, 30, 1,
 		function(value) return ("%d"):format(value) end)
@@ -1975,43 +1983,28 @@ end
 
 local function buildWhatsNewPopup()
 	local release = {
-		version = "1.79",
-		headline = tr("Classic damage defaults, off-target AoE, Forever spell data and dashboard polish"),
+		version = "1.81",
+		headline = tr("Exact crit shadow sync, classic spacing and linger controls"),
 		items = {
 			{
-				tag = tr("IMPROVED"),
-				title = tr("Classic damage animations"),
-				desc = tr("Damage numbers now default to the Classic straight-float preset; heals keep Vertical Up. Existing profiles with the old defaults move once, and custom picks stay as chosen."),
-			},
-			{
-				tag = tr("IMPROVED"),
-				title = tr("Off-target AoE restored"),
-				desc = tr("The Damage & heal filter now defaults to Auto: Balanced in solo and 5-man play so your off-target AoE shows, Strict in raids. Old Strict defaults move once and manual overrides stay."),
+				tag = tr("FIXED"),
+				title = tr("Shadow in sync on crits"),
+				desc = tr("The shadow now rides the number's own animation keyframes instead of being sampled a frame later, so it no longer drifts out of sync during crit pops."),
 			},
 			{
 				tag = tr("NEW"),
-				title = tr("Forever spell data"),
-				desc = tr("Spell IDs and school masks now live in Data/Spells.lua, with the Forever client's full ranks and missing abilities (Wild Growth, Penance, Fire Nova, Riptide, Volley, Frost Nova and more). Verified against Classic Anniversary 2.5.6 APIs."),
+				title = tr("Classic spacing sliders"),
+				desc = tr("Both classic styles now have their own spacing control, and the ClassicNumbers diamond is looser by default."),
 			},
 			{
-				tag = tr("IMPROVED"),
-				title = tr("Safer AoE attribution"),
-				desc = tr("AoE casts now check the hit's school and cap single-hit AoEs to one number per plate, so off-school and duplicate hits stop consuming your cast."),
+				tag = tr("NEW"),
+				title = tr("Classic: linger"),
+				desc = tr("A new multiplier keeps classic and ClassicNumbers numbers on screen longer without slowing every other style."),
 			},
 			{
 				tag = tr("FIXED"),
-				title = tr("Backup page fixed"),
-				desc = tr("Long export, import and filter fields are clipped inside real scroll frames, so the Backup and Filters pages stay clickable."),
-			},
-			{
-				tag = tr("IMPROVED"),
-				title = tr("Dashboard alignment"),
-				desc = tr("Dashboard columns, check rows, counters, action buttons, footer status and the preview grid were realigned so nothing overlaps and long text stays readable."),
-			},
-			{
-				tag = tr("IMPROVED"),
-				title = tr("Lighter main file"),
-				desc = tr("Spell data and grouped constants moved out of the main chunk (196 to 133 top-level locals), keeping the addon safely under Lua 5.1's 200-local ceiling."),
+				title = tr("Safer classic layout"),
+				desc = tr("The classic diamond now measures only plain text, so a secret damage amount can never crash the layout on Forever."),
 			},
 		},
 	}
@@ -2099,7 +2092,7 @@ local function buildWhatsNewPopup()
 	local content = viewport.content
 
 	W.Text(content, release.headline, 0, 0, CARD_WIDTH, "semibold", 16, C.bright)
-	W.Text(content, (tr("Version %s · 2026-12-15")):format(shownVersion), 0, -22, CARD_WIDTH,
+	W.Text(content, (tr("Version %s · 2026-12-22")):format(shownVersion), 0, -22, CARD_WIDTH,
 		"regular", 12, C.dim)
 
 	local cardY = -52
