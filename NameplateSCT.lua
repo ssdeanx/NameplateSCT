@@ -686,6 +686,11 @@ local defaults = {
 			fireworksRadius = 100,
 			fireworksDuration = 1,
 			classicSpacingScale = 0.8,
+			-- Classic preset spacing (its own diamond is wider than ClassicNumbers').
+			classicStackSpacing = 1,
+			-- Multiplies the classic families' lifetime only, so they can linger without
+			-- slowing every other style (the global animationspeed still applies first).
+			classicLingerScale = 1.25,
 			-- Caps on numbers shown at once per anchor (0 = unlimited). Stored as integers;
 			-- the sliders write whole numbers, and a persisted float is floored at read.
 			classicMaxNumbers = 0,
@@ -814,15 +819,22 @@ local ANIM_CONST = {
 		{ 1, -1 }, { -1, -1 }, { 0, -2 },
 	},
 	classicRingScale = 0.45,
-	-- Absolute floors of ClassicNumbers' shape maths (its own max(20, ...) / max(12, ...)).
-	classicMinWidthStep = 20,
-	classicMinHeightStep = 12,
+	-- ClassicNumbers' shape maths, split into named factors so the spacing slider scales
+	-- one clean product: base factor on the measured box, then the diamond inset, with the
+	-- absolute floors below (its own max(20, ...) / max(12, ...) raised so the default 0.8
+	-- reads as a looser pile than the old 0.65/0.7 x 0.7/0.65 pair).
+	classicWidthFactor = 0.75,
+	classicWidthInset = 0.7,
+	classicHeightFactor = 0.8,
+	classicHeightInset = 0.65,
+	classicMinWidthStep = 24,
+	classicMinHeightStep = 18,
 	-- Classic preset stack: wider slots than ClassicNumbers, so rapid hits scatter into the
-	-- diamond ClassicFCT draws instead of one column.
+	-- diamond ClassicFCT draws instead of one column. Its own spacing slider multiplies both.
 	classicStackWidth = 0.8,
 	classicStackHeight = 1.8,
-	classicStackMinWidth = 30,
-	classicStackMinHeight = 30,
+	classicStackMinWidth = 32,
+	classicStackMinHeight = 32,
 }
 
 function NameplateSCT:RegisterLibAnimateStyles()
@@ -1512,7 +1524,8 @@ local function applyShadow(fontString, size)
 	local red, green, blue = hexToRGB(profile.shadow.color or "000000")
 	shadow:SetTextColor(red, green, blue)
 	shadow:SetAlpha((fontString:GetAlpha() or 1) * (profile.shadow.alpha or 1))
-	-- Start from identity scale; the per-frame sync mirrors the number's animated scale.
+	-- Identity scale at (re)spawn: a pooled shadow may still carry the last popped
+	-- scale, and the driver (or the legacy per-frame sync) takes ownership from here.
 	shadow:SetScale(1)
 	shadow:ClearAllPoints()
 	shadow:SetPoint("CENTER", fontString, "CENTER",
@@ -1526,25 +1539,27 @@ end
 -- SetFont left the shadow slightly too big at the top of the ramp.
 ---@param fontString NameplateSCTFontString
 ---@param height number
-local function sizeShadowToHeight(fontString, height)
+---@param profile table? The caller's already-resolved profile (hot path), or nil to read it
+local function sizeShadowToHeight(fontString, height, profile)
 	local shadow = fontString.shadow
 	if not shadow then return end
-	local profile = NameplateSCT.db.profile
+	profile = profile or NameplateSCT.db.profile
 	if not profile.textShadow then return end
 	shadow:SetTextHeight(height * (profile.shadow.size or 1))
 end
 
--- Mirror the number's animated scale and alpha onto its shadow. The shadow is a sibling,
--- not a child, so it never inherits the number's SetScale. It is the single owner of the
--- shadow's scale/alpha while a number animates: the per-frame sync and the synchronous
--- post-start sync both go through here, so no other write can disagree with it.
+-- Mirror the number's current scale and alpha onto its shadow. This is the LEGACY path
+-- owner: a LibAnimate-driven number is shadowed by the driver itself (see linkShadow), and
+-- its call sites skip this. It is also called once right after linking, to mirror the
+-- first keyframe the driver has already applied synchronously.
 -- GetScale/GetAlpha are plain here: scale is only ever set from plain profile/keyframe
 -- fractions, never from a secret amount, and alpha is set from the same plain fractions.
 ---@param fontString NameplateSCTFontString
-local function syncShadow(fontString)
+---@param profile table? The caller's already-resolved profile (hot path), or nil to read it
+local function syncShadow(fontString, profile)
 	local shadow = fontString.shadow
 	if not shadow then return end
-	local profile = NameplateSCT.db.profile
+	profile = profile or NameplateSCT.db.profile
 	if not profile.textShadow then
 		shadow:SetScale(1)
 		shadow:SetAlpha(0)
@@ -1558,6 +1573,26 @@ local function syncShadow(fontString)
 	if canaccessvalue(alpha) and not isSecretValue(alpha) then
 		shadow:SetAlpha(alpha * (profile.shadow.alpha or 1))
 	end
+end
+
+-- Hand the shadow to the LibAnimate driver for this number's running animation: the
+-- driver then applies the number's own eased scale and alpha to it on every frame, in
+-- the same write, instead of us sampling the number back a pass later. Alpha is
+-- multiplied by the shadow's own opacity so the two settings compose. The one immediate
+-- mirror keeps the spawn frame exact (Animate already applied keyframe 1 synchronously).
+---@param fontString NameplateSCTFontString
+local function linkShadow(fontString)
+	local shadow = fontString.shadow
+	local libAnimate = NameplateSCT.libAnimate
+	if not shadow or not libAnimate then return end
+	local state = libAnimate.activeAnimations[fontString]
+	if not state then return end
+	local profile = NameplateSCT.db.profile
+	if not profile.textShadow then return end
+	state.linkedScale = shadow
+	state.linkedAlpha = shadow
+	state.linkedAlphaMul = profile.shadow.alpha or 1
+	syncShadow(fontString, profile)
 end
 
 -- Exported for the settings window, which renders its own preview with the same rules.
@@ -2636,6 +2671,9 @@ local function AnimationOnUpdate()
 					-- ghost until the run starts. Previews never delay, unaffected.
 					if fontString.animDelay and elapsed < fontString.animDelay and not fontString.preview then
 						fontString:SetAlpha(0)
+						-- The driver writes nothing during the delay, so it cannot dim the
+						-- linked shadow either: hold it invisible with the number.
+						if fontString.shadow then fontString.shadow:SetAlpha(0) end
 					end
 					-- Preview numbers parent to their stage cell, not a pooled frame: never
 					-- fade the cell (and its label) with the sample's alpha.
@@ -2672,7 +2710,7 @@ local function AnimationOnUpdate()
 						-- lags the number on crit/miss/dodge/parry pops. Only the font is
 						-- touched (no re-anchor / alpha / text churn per frame).
 						if useShadow then
-							sizeShadowToHeight(fontString, size)
+							sizeShadowToHeight(fontString, size, profile)
 						end
 						if fontString.icon then
 							if MSQ and NameplateSCT.db.profile.enableMSQ then
@@ -2700,11 +2738,11 @@ local function AnimationOnUpdate()
 					end
 				end
 
-				-- Keep the sibling shadow on the number's exact scale: LibAnimate drives it
-				-- for crit pops AND the zoom/bounce/jackpot/miss variants, and the legacy
-				-- height pop above changes size instead. Runs after both, same frame.
-				if useShadow then
-					syncShadow(fontString)
+				-- Keep the sibling shadow on the number's exact scale for the LEGACY
+				-- (non-LibAnimate) height pop above. LibAnimate-driven numbers are shadowed
+				-- by the driver itself in the same write (linkShadow), so they skip here.
+				if useShadow and not fontString.usesLibAnimate then
+					syncShadow(fontString, profile)
 				end
 
 				-- position
@@ -2824,6 +2862,75 @@ NameplateSCT.libAnimateOpts = NameplateSCT.libAnimateOpts or {
 	anchorRelativePoint = "CENTER",
 }
 
+-- Measured text-box extremes of a classic group: the tallest font height and the
+-- widest text. Width prefers the captured GetStringWidth (textWidth); when that is
+-- missing it falls back to the longest line at 0.6em per character. A secret amount is
+-- still a string to type(), so it is never concatenated or length-counted here -- only
+-- plain text is measured, exactly like textWidth's capture in DisplayText.
+---@param group NameplateSCTFontString[]
+---@param countTotal integer
+---@return number maxHeight, number maxWidth
+local function classicTextExtent(group, countTotal)
+	local maxHeight, maxWidth, fallbackWidth = 20, 0, 0
+	for i = 1, countTotal do
+		local fs = group[i]
+		local sz = math.max(tonumber(fs.NSCTFontSize) or 20, tonumber(fs.startHeight) or 20)
+		if sz > maxHeight then maxHeight = sz end
+		local width = tonumber(fs.textWidth) or 0
+		if width > maxWidth then maxWidth = width end
+		local text = fs.NSCTText
+		if type(text) == "string" and canaccessvalue(text) and not isSecretValue(text) then
+			local longest = 0
+			for line in (text .. "\n"):gmatch("(.-)\n") do
+				if #line > longest then longest = #line end
+			end
+			local lineWidth = longest * sz * 0.6
+			if lineWidth > fallbackWidth then fallbackWidth = lineWidth end
+		end
+	end
+	if maxWidth <= 0 then
+		maxWidth = math.max(maxHeight, fallbackWidth)
+	end
+	return maxHeight, maxWidth
+end
+
+-- Places a classic group on the diamond pattern (slot k around the anchor, repeated in
+-- wider rings past the pattern, the ring itself scaling the step so later rings stay
+-- clear of inner ones). Running numbers slide to their new slot instead of jumping; the
+-- just-spawned number is pinned to its slot so it never slides against itself.
+---@param group NameplateSCTFontString[]
+---@param countTotal integer
+---@param newFontString NameplateSCTFontString?
+---@param widthStep number
+---@param heightStep number
+---@param slideDuration number
+local function placeClassicDiamond(group, countTotal, newFontString, widthStep, heightStep, slideDuration)
+	local libAnimate = NameplateSCT.libAnimate
+	local pattern = ANIM_CONST.classicPattern
+	for slot = 1, countTotal do
+		local index = slot - 1
+		local patternIndex = (index % #pattern) + 1
+		local ring = math.floor(index / #pattern)
+		local point = pattern[patternIndex]
+		local scale = 1 + ring * ANIM_CONST.classicRingScale
+		local item = group[slot]
+		local targetX = point[1] * widthStep * scale
+		local targetY = point[2] * heightStep * scale
+		if item ~= newFontString and (item.classicLaneX ~= targetX or item.classicLaneY ~= targetY) then
+			item.classicLaneX = targetX
+			item.classicLaneY = targetY
+			if item.usesLibAnimate and libAnimate and libAnimate:IsAnimating(item) then
+				libAnimate:SlideAnchor(item,
+					(item.classicBaseX or 0) + targetX,
+					(item.classicBaseY or 0) + targetY, slideDuration)
+			end
+		elseif item == newFontString then
+			item.classicLaneX = targetX
+			item.classicLaneY = targetY
+		end
+	end
+end
+
 ---@param anchorFrame any
 ---@param style string
 ---@param newFontString NameplateSCTFontString?
@@ -2877,126 +2984,35 @@ function NameplateSCT:LayoutClassicGroup(anchorFrame, style, newFontString)
 		countTotal = cap
 	end
 
-	local libAnimate = self.libAnimate
 	if style == "classicnumbers" then
 		-- ClassicNumbers' own cluster layout (GetLayoutShapeOffset "diamond"): slot k
 		-- sits on a diamond pattern around the anchor, repeated in wider rings past the
 		-- pattern, stepped by the measured text box instead of a fixed 68px column.
-		-- Width comes from GetStringWidth (plain: the text is never secret) with the
-		-- longest line as a height-aware fallback.
-		local spacingScale = (self.db and self.db.profile.animations
-			and self.db.profile.animations.classicSpacingScale) or 0.8
-		local pattern = ANIM_CONST.classicPattern
-
-		local maxHeight, maxWidth, fallbackWidth = 20, 0, 0
-		for i = 1, countTotal do
-			local fs = group[i]
-			local sz = math.max(tonumber(fs.NSCTFontSize) or 20, tonumber(fs.startHeight) or 20)
-			if sz > maxHeight then maxHeight = sz end
-			local width = tonumber(fs.textWidth) or 0
-			if width > maxWidth then maxWidth = width end
-			local text = fs.NSCTText
-			if type(text) == "string" then
-				local longest = 0
-				for line in (text .. "\n"):gmatch("(.-)\n") do
-					if #line > longest then longest = #line end
-				end
-				local lineWidth = longest * sz * 0.6
-				if lineWidth > fallbackWidth then fallbackWidth = lineWidth end
-			end
-		end
-		if maxWidth <= 0 then
-			maxWidth = math.max(maxHeight, fallbackWidth)
-		end
+		local spacingScale = self.db.profile.animations.classicSpacingScale or 0.8
+		local maxHeight, maxWidth = classicTextExtent(group, countTotal)
 
 		-- The original's shape maths: steps from the measured text box, scaled by the
 		-- spacing slider (0.8 is the original's own spacing), with its absolute floors.
 		-- Width bases on the larger of the measured width and the height, so a tall
-		-- glyph set can never squeeze numbers onto each other, and past the pattern's
-		-- nine slots the step itself grows per ring (not just the point coordinates),
-		-- which keeps every later ring clear of the one inside it.
+		-- glyph set can never squeeze numbers onto each other.
 		local stepBase = math.max(maxWidth, maxHeight)
-		local widthStep = math.max(ANIM_CONST.classicMinWidthStep, stepBase * 0.65)
-			* 0.7 * (spacingScale / 0.8)
-		local heightStep = math.max(ANIM_CONST.classicMinHeightStep, maxHeight * 0.7)
-			* 0.65 * (spacingScale / 0.8)
-
-		for slot = 1, countTotal do
-			local index = slot - 1
-			local patternIndex = (index % #pattern) + 1
-			local ring = math.floor(index / #pattern)
-			local point = pattern[patternIndex]
-			local scale = 1 + ring * ANIM_CONST.classicRingScale
-			local item = group[slot]
-			local targetX = point[1] * widthStep * scale
-			local targetY = point[2] * heightStep * scale
-			if item ~= newFontString and (item.classicLaneX ~= targetX or item.classicLaneY ~= targetY) then
-				item.classicLaneX = targetX
-				item.classicLaneY = targetY
-				if item.usesLibAnimate and libAnimate and libAnimate:IsAnimating(item) then
-					libAnimate:SlideAnchor(item,
-						(item.classicBaseX or 0) + targetX,
-						(item.classicBaseY or 0) + targetY, 0.14)
-				end
-			elseif item == newFontString then
-				item.classicLaneX = targetX
-				item.classicLaneY = targetY
-			end
-		end
+		local widthStep = math.max(ANIM_CONST.classicMinWidthStep, stepBase * ANIM_CONST.classicWidthFactor)
+			* ANIM_CONST.classicWidthInset * (spacingScale / 0.8)
+		local heightStep = math.max(ANIM_CONST.classicMinHeightStep, maxHeight * ANIM_CONST.classicHeightFactor)
+			* ANIM_CONST.classicHeightInset * (spacingScale / 0.8)
+		placeClassicDiamond(group, countTotal, newFontString, widthStep, heightStep, 0.14)
 	elseif style == "classic" then
 		-- The classic preset scatters rapid hits into the diamond ClassicFCT draws
-		-- (same pattern as ClassicNumbers, wider slots) instead of one column, so
-		-- numbers never overlap. Steps come from the measured text box.
-		local pattern = ANIM_CONST.classicPattern
-		local maxHeight, maxWidth, fallbackWidth = 20, 0, 0
-		for i = 1, countTotal do
-			local fs = group[i]
-			local sz = math.max(tonumber(fs.NSCTFontSize) or 20, tonumber(fs.startHeight) or 20)
-			if sz > maxHeight then maxHeight = sz end
-			local width = tonumber(fs.textWidth) or 0
-			if width > maxWidth then maxWidth = width end
-			local text = fs.NSCTText
-			if type(text) == "string" then
-				local longest = 0
-				for line in (text .. "\n"):gmatch("(.-)\n") do
-					if #line > longest then longest = #line end
-				end
-				local lineWidth = longest * sz * 0.6
-				if lineWidth > fallbackWidth then fallbackWidth = lineWidth end
-			end
-		end
-		if maxWidth <= 0 then
-			maxWidth = math.max(maxHeight, fallbackWidth)
-		end
-		-- Classic preset stack: wider slots than ClassicNumbers. Steps base on the
-		-- larger of width and height, and past the pattern's nine slots the step
-		-- itself grows per ring, so numbers never overlap at any group size.
+		-- (same pattern, wider slots) instead of one column, so numbers never overlap.
+		-- Its own spacing slider (default 1.0) widens or tightens the whole pile.
+		local spacingScale = self.db.profile.animations.classicStackSpacing or 1
+		local maxHeight, maxWidth = classicTextExtent(group, countTotal)
 		local stepBase = math.max(maxWidth, maxHeight)
 		local widthStep = math.max(ANIM_CONST.classicStackMinWidth, stepBase * ANIM_CONST.classicStackWidth)
+			* spacingScale
 		local heightStep = math.max(ANIM_CONST.classicStackMinHeight, maxHeight * ANIM_CONST.classicStackHeight)
-
-		for slot = 1, countTotal do
-			local index = slot - 1
-			local patternIndex = (index % #pattern) + 1
-			local ring = math.floor(index / #pattern)
-			local point = pattern[patternIndex]
-			local scale = 1 + ring * ANIM_CONST.classicRingScale
-			local item = group[slot]
-			local targetX = point[1] * widthStep * scale
-			local targetY = point[2] * heightStep * scale
-			if item ~= newFontString and (item.classicLaneX ~= targetX or item.classicLaneY ~= targetY) then
-				item.classicLaneX = targetX
-				item.classicLaneY = targetY
-				if item.usesLibAnimate and libAnimate and libAnimate:IsAnimating(item) then
-					libAnimate:SlideAnchor(item,
-						(item.classicBaseX or 0) + targetX,
-						(item.classicBaseY or 0) + targetY, 0.12)
-				end
-			elseif item == newFontString then
-				item.classicLaneX = targetX
-				item.classicLaneY = targetY
-			end
-		end
+			* spacingScale
+		placeClassicDiamond(group, countTotal, newFontString, widthStep, heightStep, 0.12)
 	end
 
 	-- Clear scratch references so recycled FontStrings are never pinned here.
@@ -3039,9 +3055,11 @@ function NameplateSCT:StartLibAnimate(fontString, animName, offsetX, offsetY, de
 	opts.delay = nil
 	opts.onFinished = nil
 	fontString.usesLibAnimate = true
-	-- LibAnimate applies the first keyframe synchronously; mirror it onto the shadow now so
-	-- the shadow never trails the number by one frame at spawn.
-	syncShadow(fontString)
+	-- LibAnimate applies the first keyframe synchronously. Hand the shadow to that same
+	-- state so the driver writes both regions from one eased value on every frame after,
+	-- instead of us sampling the number back a pass later (which trailed by a frame
+	-- whenever our OnUpdate ran before the driver's).
+	linkShadow(fontString)
 	return true
 end
 
@@ -3153,6 +3171,13 @@ function NameplateSCT:Animate(fontString, anchorFrame, duration, animation)
 	-- A profile saved before a style was added or removed can still name one that no longer has
 	-- a branch; fall back to the default vertical style instead of leaving the number still.
 	if not animationValues[animation] then animation = "verticalUp" end
+	-- Classic families get their own linger multiplier on top of the global speed, so they
+	-- can be tuned to stay readable without slowing every other style. Read here (not in
+	-- the layout) so combat, overkill, heals and the live preview all share one lifetime.
+	if animation == "classic" or animation == "classicnumbers" then
+		local linger = tonumber(self.db.profile.animations.classicLingerScale) or 1.25
+		duration = duration * math.max(0.5, math.min(2.5, linger))
+	end
 
 	fontString.animation = animation
 	fontString.trajectoryDirection = (math.random() < 0.5) and -1 or 1

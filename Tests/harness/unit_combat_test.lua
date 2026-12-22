@@ -3449,9 +3449,9 @@ if finalTick and plateFrames["nameplate1"] then
 		ok(hit1State and hit1State.slideStartTime ~= nil,
 			"classicnumbers triggers LibAnimate:SlideAnchor directly on fontString when a second hit arrives")
 		ok(cnHit1 and cnHit2 and cnHit1.classicLaneX > 0 and cnHit2.classicLaneX == 0
-			and math.abs((cnHit1.classicLaneX - cnHit2.classicLaneX) - 14) < 0.001
+			and math.abs((cnHit1.classicLaneX - cnHit2.classicLaneX) - 16.8) < 0.001
 			and cnHit1.textWidth ~= nil and cnHit2.textWidth ~= nil,
-			"classicnumbers diamond: newest at center, older at +14px, widths captured")
+			"classicnumbers diamond: newest at center, older at +16.8px, widths captured")
 
 		-- 3. Adding a crit on the same anchor stays in the SAME unified group (no crit/normal overlap).
 		NS:DisplayText(nil, "999", 20, "classicnumbers", nil, true, "Lava Burst", "nameplate1", 1, 1, 1)
@@ -4274,13 +4274,13 @@ NS.db.profile.attributionMode = "strict"
 	eq(NS.diagnostics.drawn, beforeConverted + 1, "H5 control: the same SWING white draws with no next-swing ability queued")
 
 	-- ClassicNumbers diamond cluster: slot 0 at the center, slot 1 on the diamond point
-	-- (1,1). Steps are ClassicNumbers' own shape maths (maxWidth*0.65*0.7 scaled by
-	-- spacing/0.8, floored by its absolute 20px width / 12px height steps), so the
+	-- (1,1). Steps are ClassicNumbers' own shape maths (maxWidth*0.75*0.7 scaled by
+	-- spacing/0.8, floored by its absolute 24px width / 18px height steps), so the
 	-- spacing slider tightens the pile instead of a fixed 68px column. At size 20 the
 	-- stub measures "111" at 21px (3 glyphs x 7px) and the height from NSCTFontSize (20),
-	-- so widthStep = max(20, max(21,20)*0.65)*0.7 = 14.0 and heightStep = max(12, 20*0.7)*0.65
-	-- = 9.1; slot 1 sits at (14.0, 9.1) under the 0.8 default scale, and the 4th hit lands
-	-- on (0,2) i.e. classicLaneY = 2*9.1 = 18.2.
+	-- so widthStep = max(24, max(21,20)*0.75)*0.7 = 16.8 and heightStep = max(18, 20*0.8)*0.65
+	-- = 11.7 (both absolute floors win at size 20); slot 1 sits at (16.8, 11.7) under the 0.8
+	-- default scale, and the 4th hit lands on (0,2) i.e. classicLaneY = 2*11.7 = 23.4.
 	local libAnimate = NS.libAnimate
 	local function tickAllT6()
 		if finalTick then
@@ -4306,18 +4306,18 @@ NS.db.profile.attributionMode = "strict"
 	NS:DisplayText(nil, "222", 20, "classicnumbers", nil, false, "Lightning Bolt", "nameplate1", 1, 1, 1)
 	local spHit2 = _G.__lastNumberFontString
 	ok(spHit1 and spHit2 and spHit2.classicLaneX ~= nil and spHit1.classicLaneX ~= nil
-		and math.abs(math.abs(spHit2.classicLaneX - spHit1.classicLaneX) - 14) < 0.001,
-		"spacing pin (diamond): two-hit classicnumbers offset is 14px at size 20 under the 0.8 default scale",
+		and math.abs(math.abs(spHit2.classicLaneX - spHit1.classicLaneX) - 16.8) < 0.001,
+		"spacing pin (diamond): two-hit classicnumbers offset is 16.8px at size 20 under the 0.8 default scale",
 		spHit1 and spHit2 and tostring(spHit1.classicLaneX) .. "/" .. tostring(spHit2.classicLaneX))
 	NS:DisplayText(nil, "999", 20, "classicnumbers", nil, true, "Lava Burst", "nameplate1", 1, 1, 1)
 	local spCrit = _G.__lastNumberFontString
 	NS:DisplayText(nil, "444", 20, "classicnumbers", nil, false, "Earth Shock", "nameplate1", 1, 1, 1)
-	ok(spHit1 and spCrit and math.abs(spHit1.classicLaneY - 18.2) < 0.001,
-		"spacing pin (diamond): the 4th hit pushes the oldest to diamond height 2*9.1 = 18.2px at size 20",
+	ok(spHit1 and spCrit and math.abs(spHit1.classicLaneY - 23.4) < 0.001,
+		"spacing pin (diamond): the 4th hit pushes the oldest to diamond height 2*11.7 = 23.4px at size 20",
 		spHit1 and tostring(spHit1.classicLaneY))
 
-	-- The scale actually moves widthStep: at 1.0 the same two-hit layout is 14*1.0/0.8
-	-- = 17.5px, and a missing leaf falls back to the 0.8 default (14px).
+	-- The scale actually moves widthStep: at 1.0 the same two-hit layout is 16.8*1.0/0.8
+	-- = 21px, and a missing leaf falls back to the 0.8 default (16.8px).
 	_G.__now = _G.__now + 10
 	tickAllT6()
 	NS.db.profile.animations.classicSpacingScale = 1.0
@@ -4326,8 +4326,8 @@ NS.db.profile.attributionMode = "strict"
 	NS:DisplayText(nil, "666", 20, "classicnumbers", nil, false, "Lightning Bolt", "nameplate1", 1, 1, 1)
 	local spScale2 = _G.__lastNumberFontString
 	ok(spScale1 and spScale2 and spScale1.classicLaneX ~= nil and spScale2.classicLaneX ~= nil
-		and math.abs(math.abs(spScale2.classicLaneX - spScale1.classicLaneX) - 17.5) < 0.001,
-		"spacing pin: classicSpacingScale 1.0 widens the diamond step to 17.5px",
+		and math.abs(math.abs(spScale2.classicLaneX - spScale1.classicLaneX) - 21) < 0.001,
+		"spacing pin: classicSpacingScale 1.0 widens the diamond step to 21px",
 		spScale1 and spScale2 and tostring(spScale1.classicLaneX) .. "/" .. tostring(spScale2.classicLaneX))
 	_G.__now = _G.__now + 10
 	tickAllT6()
@@ -4337,8 +4337,8 @@ NS.db.profile.attributionMode = "strict"
 	NS:DisplayText(nil, "888", 20, "classicnumbers", nil, false, "Lightning Bolt", "nameplate1", 1, 1, 1)
 	local spNil2 = _G.__lastNumberFontString
 	ok(spNil1 and spNil2 and spNil1.classicLaneX ~= nil and spNil2.classicLaneX ~= nil
-		and math.abs(math.abs(spNil2.classicLaneX - spNil1.classicLaneX) - 14) < 0.001,
-		"spacing pin: a missing classicSpacingScale leaf falls back to the 0.8 default (14px)",
+		and math.abs(math.abs(spNil2.classicLaneX - spNil1.classicLaneX) - 16.8) < 0.001,
+		"spacing pin: a missing classicSpacingScale leaf falls back to the 0.8 default (16.8px)",
 		spNil1 and spNil2 and tostring(spNil1.classicLaneX) .. "/" .. tostring(spNil2.classicLaneX))
 	NS.db.profile.animations.classicSpacingScale = 0.8
 
@@ -4366,6 +4366,66 @@ NS.db.profile.attributionMode = "strict"
 		"classicnumbers cap 2: the 3rd spawn recycles the oldest number, keeping the newest two")
 	NS.db.profile.animations.classicMaxNumbers = 0
 	NS.db.profile.animations.classicNumbersMaxNumbers = 0
+
+	-- Classic linger: the classic families stretch by their own multiplier on top of the
+	-- global speed, while every other style keeps the global lifetime untouched.
+	_G.__now = _G.__now + 10
+	tickAllT6()
+	NS.db.profile.animations.animationspeed = 1
+	NS.db.profile.animations.classicLingerScale = 1.25
+	NS:DisplayText(nil, "111", 20, "classic", nil, false, "Riptide", "nameplate1", 1, 1, 1)
+	local lingerClassic = _G.__lastNumberFontString
+	NS:DisplayText(nil, "222", 20, "classicnumbers", nil, false, "Riptide", "nameplate1", 1, 1, 1)
+	local lingerNumbers = _G.__lastNumberFontString
+	NS:DisplayText(nil, "333", 20, "verticalUp", nil, false, "Riptide", "nameplate1", 1, 1, 1)
+	local lingerVertical = _G.__lastNumberFontString
+	ok(lingerClassic and math.abs(lingerClassic.animatingDuration - 1.25) < 0.001,
+		"classic lifetime is the global speed times the linger multiplier",
+		lingerClassic and lingerClassic.animatingDuration)
+	ok(lingerNumbers and math.abs(lingerNumbers.animatingDuration - 1.25) < 0.001,
+		"classicnumbers lifetime is the global speed times the linger multiplier",
+		lingerNumbers and lingerNumbers.animatingDuration)
+	ok(lingerVertical and math.abs(lingerVertical.animatingDuration - 1) < 0.001,
+		"other styles keep the global lifetime (linger does not leak)",
+		lingerVertical and lingerVertical.animatingDuration)
+
+	-- Classic spacing slider: its own leaf multiplies the classic preset's diamond steps.
+	_G.__now = _G.__now + 10
+	tickAllT6()
+	NS.db.profile.animations.classicStackSpacing = 1
+	NS:DisplayText(nil, "111", 20, "classic", nil, false, "Riptide", "nameplate1", 1, 1, 1)
+	local stackTight1 = _G.__lastNumberFontString
+	NS:DisplayText(nil, "222", 20, "classic", nil, false, "Lightning Bolt", "nameplate1", 1, 1, 1)
+	local stackTight2 = _G.__lastNumberFontString
+	-- Capture each gap right after its pair spawns: a later spawn re-lays-out any
+	-- number still running, which would rewrite the earlier lanes under the slider.
+	local tightGap = stackTight1 and stackTight2 and math.abs(stackTight2.classicLaneX - stackTight1.classicLaneX)
+	_G.__now = _G.__now + 10
+	tickAllT6()
+	NS.db.profile.animations.classicStackSpacing = 2
+	NS:DisplayText(nil, "333", 20, "classic", nil, false, "Riptide", "nameplate1", 1, 1, 1)
+	local stackWide1 = _G.__lastNumberFontString
+	NS:DisplayText(nil, "444", 20, "classic", nil, false, "Lightning Bolt", "nameplate1", 1, 1, 1)
+	local stackWide2 = _G.__lastNumberFontString
+	local wideGap = stackWide1 and stackWide2 and math.abs(stackWide2.classicLaneX - stackWide1.classicLaneX)
+	ok(tightGap and wideGap and wideGap > tightGap * 1.9,
+		"classic spacing slider scales the diamond step (2x spacing ~ doubles the gap)",
+		tostring(tightGap) .. " -> " .. tostring(wideGap))
+	NS.db.profile.animations.classicStackSpacing = 1
+	NS.db.profile.animations.classicLingerScale = 1.25
+
+	-- Secret-safety: a secret amount is still a string to type(), so the classic layout
+	-- must never concatenate or length-count it. Previously it did, which would raise on
+	-- Forever the moment a Classic/ClassicNumbers number carried a secret amount.
+	_G.__now = _G.__now + 10
+	tickAllT6()
+	for _, secretStyle in ipairs({ "classic", "classicnumbers" }) do
+		local secretOk, secretErr = pcall(function()
+			NS:DisplayText(nil, SECRET, 20, secretStyle, nil, false, "Riptide", "nameplate1", 1, 1, 1)
+			NS:DisplayText(nil, "10", 20, secretStyle, nil, false, "Riptide", "nameplate1", 1, 1, 1)
+		end)
+		ok(secretOk, secretStyle .. " layout handles a secret amount without concatenating it", secretErr)
+	end
 
 	-- Restore shared state for anything after this section.
 	_G.__now = _G.__now + 5
@@ -4959,6 +5019,11 @@ end)()
 	ok(libAnimate ~= nil, "exactness: LibAnimate available for measurement")
 	flushAll()
 	NS.db.profile.animations.animationspeed = 1
+	-- The classic families stretch by classicLingerScale; this block measures the
+	-- underlying curve at the base speed, so pin the multiplier to 1 (a dedicated
+	-- check below covers the stretch itself).
+	local savedLinger = NS.db.profile.animations.classicLingerScale
+	NS.db.profile.animations.classicLingerScale = 1
 	NS.db.profile.xOffset = 0
 	NS.db.profile.yOffset = 0
 
@@ -5012,6 +5077,7 @@ end)()
 		ok(maxAlpha <= 0.005, style .. " sampled alpha within 0.005 of legacy", maxAlpha)
 	end
 	NS.db.profile.animations.verticalDistance = 75
+	NS.db.profile.animations.classicLingerScale = savedLinger
 	if NS.RefreshShapeAnimations then NS:RefreshShapeAnimations() end
 
 	-- Crit pop scale vs normalized powSizing inside the pop window (settle exempt).
@@ -5045,11 +5111,41 @@ end)()
 		and math.abs((critFs.shadow._scale or 1) - (critFs._scale or 1)) < 0.001 and (critFs._scale or 1) > 1.1,
 		"crit shadow scale follows the pop scale")
 
+	-- C3b: the shadow is driven by the SAME keyframes as the number, not sampled back a
+	-- pass later. Ticking ONLY the LibAnimate driver (our OnUpdate never runs) must still
+	-- leave the shadow exactly on the number's scale and alpha at every progress point:
+	-- with the old read-back sync the shadow would stay frozen one frame behind.
+	flushAll()
+	local popSavedShadow = NS.db.profile.textShadow
+	local linkT0 = _G.__now
+	NS.db.profile.textShadow = true
+	NS:DisplayText(nil, "999", 20, "verticalUp", nil, true, "Lava Burst", "nameplate1", 1, 1, 1)
+	local linkFs = _G.__lastNumberFontString
+	local linkState = libAnimate and linkFs and libAnimate.activeAnimations[linkFs]
+	ok(linkState and linkState.linkedScale == linkFs.shadow and linkState.linkedAlpha == linkFs.shadow,
+		"a running number hands its shadow to the LibAnimate driver")
+	local maxLinkErr = 0
+	for _, p in ipairs({ 0.02, 0.05, 0.09, 0.12, 0.15 }) do
+		_G.__now = linkT0 + p
+		tickDriver()
+		local scaleErr = math.abs((linkFs.shadow._scale or 1) - (linkFs._scale or 1))
+		local alphaErr = math.abs((linkFs.shadow._alpha or 0) - (linkFs._alpha or 0) * (NS.db.profile.shadow.alpha or 1))
+		if scaleErr > maxLinkErr then maxLinkErr = scaleErr end
+		if alphaErr > maxLinkErr then maxLinkErr = alphaErr end
+	end
+	ok(maxLinkErr < 0.001, "driver-only ticks keep the shadow exactly on the number's scale and alpha", maxLinkErr)
+	_G.__now = linkT0 + 2
+	pcall(finalTick, NS.frame)
+	ok(linkFs and linkFs.shadow and not libAnimate:IsAnimating(linkFs),
+		"recycling stops the linked animation")
+	ok(linkState and linkState.linkedScale == nil and linkState.linkedAlpha == nil and linkState.linkedAlphaMul == nil,
+		"released state carries no shadow link")
+	NS.db.profile.textShadow = popSavedShadow
+
 	-- Miss/dodge/parry: no crit pop. A miss dispatches with pow = false, so it runs
 	-- the pop-free Miss variant (no scale keyframes) and its sibling shadow stays in
 	-- lockstep at one scale instead of chasing a scale it cannot follow exactly.
 	flushAll()
-	local popSavedShadow = NS.db.profile.textShadow
 	NS.db.profile.textShadow = true
 	local popT0 = _G.__now
 	NS:DisplayText(nil, "DODGE", 20, "verticalUp", nil, false, nil, "nameplate1", 1, 1, 1, "miss")

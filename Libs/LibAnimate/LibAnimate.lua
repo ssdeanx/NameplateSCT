@@ -92,6 +92,9 @@ if not lib then return end
 ---@field hasScale boolean Whether the animation defines scale keyframes
 ---@field hasTranslate boolean Whether the animation defines translate keyframes
 ---@field resolvedEasings table<integer, fun(t: number): number>
+---@field linkedScale ScriptRegion? Second region that receives the same eased scale (e.g. a text shadow)
+---@field linkedAlpha ScriptRegion? Second region that receives the same eased alpha
+---@field linkedAlphaMul number? Multiplier applied to linkedAlpha's alpha (its own opacity setting)
 ---@field isPaused boolean?
 ---@field elapsedAtPause number?
 ---@field slideFromX number?
@@ -433,9 +436,17 @@ local function ApplyToFrame(frame, state, tx, ty, sc, al)
         local finalScale = sc * (state.originalScale or 1)
         if finalScale < 0.001 then finalScale = 0.001 end
         frame:SetScale(finalScale)
+        -- Linked region (a sibling text shadow) gets the SAME eased value in the same
+        -- statement, so it can never trail the frame by an OnUpdate ordering tick.
+        if state.linkedScale then
+            state.linkedScale:SetScale(finalScale)
+        end
     end
 
     frame:SetAlpha(al)
+    if state.linkedAlpha then
+        state.linkedAlpha:SetAlpha(al * (state.linkedAlphaMul or 1))
+    end
 end
 
 -------------------------------------------------------------------------------
