@@ -22,7 +22,7 @@ During implementation, use the language server as the fast inner loop:
 | Command | Proves | Expected |
 | :--- | :--- | :--- |
 | `wowlua_ls check .` | final whole-addon diagnostic pass | `No errors or warnings` (13 files, 50 library files skipped) |
-| `bash Tests/run.sh` | runtime behaviour | `814 checks, 0 failed` (plus `Tests/harness/classic_client_test.lua`) |
+| `bash Tests/run.sh` | runtime behaviour | `856 checks, 0 failed` (plus `Tests/harness/classic_client_test.lua`) |
 
 Run both once the code is stable and before claiming a change works. `luacheck` is
 intentionally not part of this addon's verification path. If per-file LSP diagnostics and the
@@ -117,14 +117,9 @@ wowlua_ls -h                      # all subcommands
 
 ## 4. Open items to check next session
 
-- **Single-target channel school mismatch is untested.** The `channelSchoolMisses` branch in
-  `isYourDamageOrMiss` (a non-AoE channel refusing a disjoint-school hit without ending the
-  channel) has no harness test: the harness's only harmful, non-AoE spell with a resolved
-  school is actually an AoE. Either add a harmful single-target spell with a pinned school to
-  the harness stubs, or verify the branch in game with a real channel.
-- **School check halves on mismatched hits.** If AoE channels should also refuse disjoint-school
-  hits on the same plate (today the AoE channel branch attributes them), that is a separate
-  change: it must not drop real ticks, and it needs its own tests before shipping.
+- **Single-target channel school mismatch** is covered by the harness (Fireball 133 as the
+  channel: a disjoint-school hit is a counted miss and does not end the channel), but not yet
+  against a real in-game channel.
 - **Verify the PTR interface number.** `16002` is inferred from the version scheme (PTR build
   1.60.2); the PTR source tree carries no literal interface number. Confirm on the PTR's TOC
   error screen if one appears.
@@ -133,7 +128,7 @@ wowlua_ls -h                      # all subcommands
 | Path | Responsibility |
 | :--- | :--- |
 | `NameplateSCT.lua` | DB defaults + migration, both combat paths, display, animation loop, filters, legacy AceConfig menu. Top-level locals live in `ANIM_CONST` / `ATTR_CONST` / `attrState` / `swingCarry` tables (155 slots at 1.82), never as loose file locals. |
-| `Data/Spells.lua` | spell families, Forever ranks, school bitmasks (`spells.schoolMaskFor`), the delayed-damage family (`spells.DELAYED_DAMAGE_SPELLS`, projectile casts that keep a late window) and multi-hit AoE set. Loaded after `NameplateSCT.lua` on every client; tables resolve unlisted IDs by spell name, and a name miss is cached forever, so stub names before the first lookup in tests. |
+| `Data/Spells.lua` | spell families, Forever ranks, school bitmasks (`spells.schoolMaskFor`; AoE families plus the delayed single-target projectiles, which keep a late window and so need the school check), the delayed-damage family (`spells.DELAYED_DAMAGE_SPELLS`, projectile casts that keep a late window) and multi-hit AoE set. Loaded after `NameplateSCT.lua` on every client; tables resolve unlisted IDs by spell name, and a name miss is cached forever, so stub names before the first lookup in tests. |
 | `Options/Widgets.lua` | brand palette `W.C`, painting, text, switch, slider, cycle row, edit box, `W.MultiLineBox` (ScrollFrame-clipped multiline box), scroll page |
 | `Options/Settings.lua` | the `/nsct` window: dashboard + pages, all writing `db.profile` |
 | `Tests/harness/unit_combat_test.lua` | Forever stubs; drives real events through the registration table |
@@ -189,9 +184,12 @@ applicable) → `DisplayText` (resolve plate or screen-area anchor) → `Animate
 - **Forever AoE attribution is school- and plate-aware (1.79).** `UNIT_COMBAT`'s `schoolMask`
   is plain (not secret): AoE casts/channels store `spells.schoolMaskFor(spellID)` and refuse
   readable non-zero disjoint masks with `bit.band` before spending a charge; `schoolMask == 0`
-  (misses) and unreadable masks always pass. Single-hit AoEs (not ground, channel, or in
-  `AOE_MULTI_HIT_SPELLS`) admit one hit per plate per cast via `entry.plateHits`. Same-school
-  simultaneous hits still cannot be split — `amount` is secret and projectile travel varies.
+  (misses) and unreadable masks always pass. An active channel only suppresses the cast-entry
+  match for hits it can itself attribute: a hit the channel refuses still falls through to the
+  pending cast entries, so a Fireball queued during Blizzard matches a fire hit. Single-hit
+  AoEs (not ground, channel, or in `AOE_MULTI_HIT_SPELLS`) admit one hit per plate per cast
+  via `entry.plateHits`. Same-school simultaneous hits still cannot be split — `amount` is
+  secret and projectile travel varies.
 - **Bare multiline `EditBox`es swallow clicks.** Use `W.MultiLineBox` (native `ScrollFrame` +
   `SetScrollChild`, clipped) for any long-block field (Backup, filters, diagnostics popup).
 - **Dashboard geometry is measured, not guessed.** Preview cells are 217px + 10px gaps across

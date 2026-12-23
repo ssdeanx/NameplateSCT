@@ -1017,6 +1017,17 @@ local function buildDashboard(content)
 				local lines = {}
 				local function addLine(text) lines[#lines + 1] = text end
 				addLine(("NameplateSCT %s — %s"):format(addonVersion(), rawClientLabel()))
+				-- Who this report is about: one profile can be shared by several characters,
+				-- so the profile name and the character are both needed to compare reports.
+				local profileName, characterName = "?", "?"
+				if NS.db and NS.db.GetCurrentProfile then
+					profileName = tostring(NS.db:GetCurrentProfile())
+				end
+				if type(UnitName) == "function" then
+					local okName, name = pcall(UnitName, "player")
+					if okName and type(name) == "string" then characterName = name end
+				end
+				addLine(("SESSION: profile=%s character=%s"):format(profileName, characterName))
 				addLine("VERDICT: " .. whiteVerdict(d, swingWindow))
 				addLine(("SOURCE: path=%s mode=%s window=%.2fs events=%d drawn=%d dropped=%d lastDrop=%s"):format(
 					tostring(d.path or "?"), tostring(GetPath("displayMode")), swingWindow,
@@ -1039,6 +1050,23 @@ local function buildDashboard(content)
 					tostring(GetPath("attributePetTargets")), tostring(GetPath("showMeleeDamage")),
 					tostring(GetPath("showRangedDamage")), tostring(GetPath("showMisses")),
 					tostring(GetPath("minDamage")), tostring(GetPath("sizing.hideSmallHitsThreshold"))))
+				-- The display settings that decide what a number looks like, plus the category
+				-- switches the hit went through: a report saying "drawn" for a hit the player
+				-- thought was off is explained here, not by re-asking them to check the UI.
+				addLine(("STYLE: font=%s flag=%s size=%s mode=%s"):format(
+					tostring(GetPath("font")), tostring(GetPath("fontFlag")),
+					tostring(GetPath("formatting.size")), tostring(GetPath("displayMode"))))
+				addLine(("COLOURS: school=%s ability=%s/%s crit=%s/%s miss=%s/%s heal=%s personalSchool=%s personal=%s"):format(
+					tostring(GetPath("damageColor")), tostring(GetPath("useAbilityColor")),
+					tostring(GetPath("abilityColor")), tostring(GetPath("useCritColor")),
+					tostring(GetPath("critColor")), tostring(GetPath("useMissColor")),
+					tostring(GetPath("missColor")), tostring(GetPath("healColor")),
+					tostring(GetPath("damageColorPersonal")), tostring(GetPath("defaultColorPersonal"))))
+				addLine(("SWITCHES: spell=%s periodic=%s pet=%s heal=%s personal=%s whiteAuto=%s blizzardFCT=%s"):format(
+					tostring(GetPath("showSpellDamage")), tostring(GetPath("showPeriodicDamage")),
+					tostring(GetPath("showPetDamage")), tostring(GetPath("showHealing")),
+					tostring(GetPath("personal")), tostring(GetPath("whiteAutoAttacks")),
+					tostring(GetPath("hideBlizzardFCT"))))
 				addLine("ACTIONS: " .. (#actionList > 0 and table.concat(actionList, ",") or "none"))
 				addLine("UNITS: " .. (#unitParts > 0 and table.concat(unitParts, ",") or "none"))
 				addLine("DROPS: " .. (#dropList > 0 and table.concat(dropList, ",") or "none"))
@@ -1994,28 +2022,28 @@ end
 
 local function buildWhatsNewPopup()
 	local release = {
-		version = "1.81",
-		headline = tr("Exact crit shadow sync, classic spacing and linger controls"),
+		version = "1.82",
+		headline = tr("Normal text look, channel fix and richer diagnostics"),
 		items = {
 			{
-				tag = tr("FIXED"),
-				title = tr("Shadow in sync on crits"),
-				desc = tr("The shadow now rides the number's own animation keyframes instead of being sampled a frame later, so it no longer drifts out of sync during crit pops."),
-			},
-			{
-				tag = tr("NEW"),
-				title = tr("Classic spacing sliders"),
-				desc = tr("Both classic styles now have their own spacing control, and the ClassicNumbers diamond is looser by default."),
-			},
-			{
-				tag = tr("NEW"),
-				title = tr("Classic: linger"),
-				desc = tr("A new multiplier keeps classic and ClassicNumbers numbers on screen longer without slowing every other style."),
+				tag = tr("CHANGED"),
+				title = tr("Text looks like Blizzard's"),
+				desc = tr("Numbers are plain text with a shadow by default (no outline), at size 25, and small hits are no longer shrunk. Outline is still available in the dropdown."),
 			},
 			{
 				tag = tr("FIXED"),
-				title = tr("Safer classic layout"),
-				desc = tr("The classic diamond now measures only plain text, so a secret damage amount can never crash the layout on Forever."),
+				title = tr("Channels no longer swallow other casts"),
+				desc = tr("While you channel a spell, a hit the channel cannot attribute (another school) can now match its own queued cast, like a Fireball cast during Blizzard."),
+			},
+			{
+				tag = tr("FIXED"),
+				title = tr("Spell schools by rank"),
+				desc = tr("Every rank of Fireball, Shadow Bolt, Smite, Holy Light, Lightning Bolt and Wrath is known by ID, so the school check works even when the client cannot name the spell."),
+			},
+			{
+				tag = tr("NEW"),
+				title = tr("Settings in the copied report"),
+				desc = tr("Copy details now includes your profile and character, font style, colours and category switches, so a report explains what you actually had set."),
 			},
 		},
 	}
@@ -2103,7 +2131,7 @@ local function buildWhatsNewPopup()
 	local content = viewport.content
 
 	W.Text(content, release.headline, 0, 0, CARD_WIDTH, "semibold", 16, C.bright)
-	W.Text(content, (tr("Version %s · 2026-12-22")):format(shownVersion), 0, -22, CARD_WIDTH,
+	W.Text(content, (tr("Version %s · 2026-12-23")):format(shownVersion), 0, -22, CARD_WIDTH,
 		"regular", 12, C.dim)
 
 	local cardY = -52

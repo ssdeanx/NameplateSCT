@@ -573,10 +573,10 @@ if MSQ then
 	NameplateSCT.frame.MSQGroup = MSQ:Group("NameplateSCT")
 end
 
+-- The client's own font. Never a font another addon happens to register with SharedMedia:
+-- the default would then differ per install (and per character), which is exactly how a
+-- profile ends up on "Bazooka" without anybody picking it.
 local defaultFont = "Friz Quadrata TT"
-if (SharedMedia:IsValid("font", "Bazooka")) then
-	defaultFont = "Bazooka"
-end
 
 -- Settings live in the AceDB *profile* namespace, so AceDB profiles (and AceDBOptions)
 -- actually do something. `global` would be a single shared table across every profile.
@@ -601,8 +601,10 @@ local defaults = {
 		},
 
 		font = defaultFont,
-		fontFlag = "OUTLINE",
-		textShadow = false,
+		-- Blizzard's combat text (CombatTextFont -> SystemFont_World) is plain text with a
+		-- 1px black shadow, no outline. Outline and thick outline stay in the dropdown.
+		fontFlag = "",
+		textShadow = true,
 		-- A drop shadow drawn as a second FontString under the number. The client's own
 		-- SetShadowOffset is a fixed 1px copy: no size, distance, angle or colour. The
 		-- defaults here reproduce exactly that old 1px black shadow.
@@ -676,7 +678,7 @@ local defaults = {
 			miss = false,
 			missScale = 1.5,
 
-			smallHits = true,
+			smallHits = false,
 			smallHitsScale = 0.66,
 			smallHitsHide = false,
 			autoattackcritsizing = true,
@@ -724,7 +726,7 @@ local defaults = {
 		},
 
 		formatting = {
-			size = 20,
+			size = 25,
 			alpha = 1,
 		},
 
@@ -2281,6 +2283,29 @@ local function applyDefaultChanges(db, savedVariableName)
 			changed = true
 		end
 		saved.autoAttribution = true
+	end
+
+	-- The text used to default to an outline with no shadow. Plain text with a shadow is what
+	-- Blizzard's own combat text uses. Only the old default is corrected: a profile that
+	-- picked outline, or turned the shadow off, on purpose keeps that choice.
+	if saved.textLookFixed ~= true then
+		if db.profile.fontFlag == "OUTLINE" then
+			db.profile.fontFlag = ""
+			changed = true
+		end
+		if db.profile.textShadow == false then
+			db.profile.textShadow = true
+			changed = true
+		end
+		if db.profile.sizing and db.profile.sizing.smallHits == true then
+			db.profile.sizing.smallHits = false
+			changed = true
+		end
+		if db.profile.formatting and db.profile.formatting.size == 20 then
+			db.profile.formatting.size = 25
+			changed = true
+		end
+		saved.textLookFixed = true
 	end
 
 	-- Damage animations now default to the Classic preset's straight float. Move a profile
@@ -4786,14 +4811,37 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 	end
 
 	local isStrict = (mode ~= "balanced")
+	local hasDot = allowDots and hasPlayerAura(unit, "HARMFUL|PLAYER") or false
 
 	-- Priority 1: Targeted offensive ability casts matching this unit (prefer non-auto casts first).
-	-- An active channel owns its hits: its own branch below is what counts them (and caps
-	-- them), so the cast-entry match must not spend the same charge first and leave the
-	-- channel branch with nothing.
-	local channelOwnsHits = attrState.activeDamageChannel ~= nil
-		and (now - (attrState.activeDamageChannel.startedAt or 0)) >= 0
-		and (now - (attrState.activeDamageChannel.startedAt or 0)) <= ATTR_CONST.DAMAGE_CHANNEL_MAX
+	-- An active damage channel owns only the hits it can attribute: its own branch below is
+	-- what counts them (and caps them), so the cast-entry match must not spend the same charge
+	-- first and leave the channel branch with nothing. A hit the channel refuses (school, plate
+	-- or target) falls through to the cast entries instead, so an unrelated pending cast --
+	-- Fireball during Blizzard -- can still match.
+	local channelOwnsHits = false
+	if attrState.activeDamageChannel then
+		local channelAge = now - (attrState.activeDamageChannel.startedAt or 0)
+		if channelAge >= 0 and channelAge <= ATTR_CONST.DAMAGE_CHANNEL_MAX then
+			local channel = attrState.activeDamageChannel
+			if channel.isAoe then
+				local engaged, engagedKnown = isUnitEngagedWithPlayer(unit)
+				local channelOffTargetAllowed
+				if isStrict then
+					channelOffTargetAllowed = isTargetUnit or isPetTarget
+				else
+					channelOffTargetAllowed = isTargetUnit or isPetTarget or (not engagedKnown) or engaged
+						or hasDot
+				end
+				channelOwnsHits = channelOffTargetAllowed and aoeSchoolMatches(channel, schoolMask)
+			else
+				channelOwnsHits = channel.meta ~= nil
+					and (channel.hitsLeft or 1) > 0
+					and unitMatchesMeta(unit, plate, false, isPetTarget, unitName, isTargetUnit, channel.meta)
+					and aoeSchoolMatches(channel, schoolMask)
+			end
+		end
+	end
 	if action ~= "SWING" and not channelOwnsHits then
 		for i = #attrState.pendingDamageCasts, 1, -1 do
 			local entry = attrState.pendingDamageCasts[i]
@@ -4853,7 +4901,6 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 	-- Let physical hits on an actively melee-attacked target fall through so white swings stay white.
 	-- In strict mode only the DoT's own periodic tick is admitted: a debuff on the victim proves
 	-- the victim is dotted, not that this particular hit is yours.
-	local hasDot = allowDots and hasPlayerAura(unit, "HARMFUL|PLAYER") or false
 	if hasDot and (action == "PERIODIC"
 			or (not isStrict and (not isPhysical or not isTargetUnit or not isAutoAttacking())))
 	then

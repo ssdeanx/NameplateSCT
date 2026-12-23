@@ -2,9 +2,9 @@
 
 <p style="text-align:center;">**Your damage numbers, on the nameplate they actually landed on.**</p>
 
-<p style="text-align:center;">[![Version](https://img.shields.io/badge/version-1.82-FF8D01?style=for-the-badge)](CHANGELOG.md) [![License](https://img.shields.io/badge/license-MIT-3DA639?style=for-the-badge)](LICENSE) [![Lua](https://img.shields.io/badge/Lua-5.1-2C2D72?style=for-the-badge)](https://www.lua.org/) [![Clients](<https://img.shields.io/badge/WoW-Retail | Classic | Forever-4A90D9?style=for-the-badge>)](#-compatibility) [![Checks](<https://img.shields.io/badge/offline checks-814 passing-3DA639?style=for-the-badge>)](Tests/run.sh) [![Discord](<https://img.shields.io/badge/Discord-Join the server-5865F2?style=for-the-badge&logo=discord&logoColor=white>)](https://discord.gg/xJBnDmv59)</p>
+<p style="text-align:center;">[![Version](https://img.shields.io/badge/version-1.82-FF8D01?style=for-the-badge)](CHANGELOG.md) [![License](https://img.shields.io/badge/license-MIT-3DA639?style=for-the-badge)](LICENSE) [![Lua](https://img.shields.io/badge/Lua-5.1-2C2D72?style=for-the-badge)](https://www.lua.org/) [![Clients](<https://img.shields.io/badge/WoW-Retail | Classic | Forever-4A90D9?style=for-the-badge>)](#-compatibility) [![Checks](<https://img.shields.io/badge/offline checks-856 passing-3DA639?style=for-the-badge>)](Tests/run.sh) [![Discord](<https://img.shields.io/badge/Discord-Join the server-5865F2?style=for-the-badge&logo=discord&logoColor=white>)](https://discord.gg/xJBnDmv59)</p>
 
-**Version 1.82** · MIT · Lua 5.1 · Retail / Classic / Forever · 814 offline checks
+**Version 1.82** · MIT · Lua 5.1 · Retail / Classic / Forever · 856 offline checks
 
 ![NameplateSCT](https://media.forgecdn.net/attachments/2211/911/image-png.png)
 
@@ -60,8 +60,8 @@ Forever PTR readiness: the manifests accept the PTR's interface number, range re
 - **Forever PTR interface (`NameplateSCT_Forever.toc`, `NameplateSCT.toc`)** — the Forever manifests now list `16002` (PTR build 1.60.2) alongside `16001`, so the same files load on live Forever and on the PTR. The live number stays first, so nothing changes for players on 1.60.1.
 - **Client-pushed swing range (`NameplateSCT.lua`)** — `PLAYER_SWING_RANGE_UPDATE` is now cached per swing type and pinned to the target plate, so the auto-attack fallback uses the client's answer instead of polling `IsTargetWithinSwingRange` on every hit. The answer is dropped on target change and falls back to the poll if the client does not send it.
 - **Caster cast matching (`NameplateSCT.lua`, `Data/Spells.lua`)** — single-target casts now check the hit's school (as AoE casts already did), so a pending Fireball can no longer claim a wand's physical hit. Projectile spells (Shadow Bolt, Fireball, Smite, Holy Light, Lightning Bolt, Wrath) keep their cast entry for 3.0 s instead of 2.0 s, so a hit that confirms late still matches. The copied diagnostics report now carries a CASTS line with late matches, school-checked matches and channel school misses, so you can see which path a spell hit took.
-- **All seven client TOCs report 1.81.** The in-game About page and sidebar read that metadata directly.
-- **Verification is current:** `wowlua_ls check .` passes with no errors or warnings and `bash Tests/run.sh` passes 814 checks.
+- **All seven client TOCs report 1.82.** The in-game About page and sidebar read that metadata directly.
+- **Verification is current:** `wowlua_ls check .` passes with no errors or warnings and `bash Tests/run.sh` passes 856 checks.
 
 ## 📋 Earlier in 1.81
 
@@ -447,7 +447,7 @@ motion if you want more than the rise.
 
 ## 🧪 Quality
 
-🧪 **814 offline checks** drive real events through the combat path: event source, secret values,
+🧪 **856 offline checks** drive real events through the combat path: event source, secret values,
 de-duplication, misses, thresholds, off-target styling, the shadow, the preview, the settings
 audit and the window itself.
 
@@ -518,7 +518,7 @@ shadow, off-target styling, spell icons (Masque-skinned), filters and profiles.
 
 Four extra animation styles — Arc, Sway, Wave and Classic — on top of the original set.
 
-A two-gate offline verification suite: `wowlua_ls` for WoW-aware diagnostics and an 814-check
+A two-gate offline verification suite: `wowlua_ls` for WoW-aware diagnostics and an 856-check
 Lua 5.1 runtime harness. `luacheck` is intentionally not used.
 
 ## 🛠️ Development
@@ -532,7 +532,7 @@ Once the code is stable, run the final gates:
 
 ```bash
 wowlua_ls check .                          # final whole-addon diagnostics
-bash Tests/run.sh                          # 814 runtime checks
+bash Tests/run.sh                          # 856 runtime checks
 ```
 
 The addon targets Lua 5.1. Every TOC declares its own interface; the client picks the file. Tests

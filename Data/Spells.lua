@@ -631,6 +631,15 @@ local SCHOOL_MASKS = {
 	["Thunder Clap"] = 9, -- Physical (1) + Nature (8) across Classic/Forever and later clients
 	["Volley"] = 64,
 	["Whirlwind"] = 1,
+	-- Single-target projectiles from DELAYED_DAMAGE_SPELLS: their cast entry keeps a late
+	-- window, so the school check is what stops it claiming a different spell's hit. A
+	-- client with no name for the rank still falls back to admitting the hit.
+	["Fireball"] = 4,
+	["Holy Light"] = 2,
+	["Lightning Bolt"] = 8,
+	["Shadow Bolt"] = 32,
+	["Smite"] = 2,
+	["Wrath"] = 8,
 }
 local SCHOOL_MASKS_BY_ID = {
 	[10] = 16, -- Blizzard
@@ -791,6 +800,23 @@ local SCHOOL_MASKS_BY_ID = {
 	[1264731] = 1, -- Swipe
 	[1264732] = 1, -- Swipe
 }
+
+-- The delayed single-target casts keep a late window, so their school check matters. Every
+-- rank is listed (Forever spell pages, school confirmed per rank) because the name fallback
+-- fails on a client that does not localize the spell name.
+local DELAYED_PROJECTILE_SCHOOLS = {
+	{ 4, { 133, 143, 145, 3140, 8400, 8401, 8402, 10148, 10149, 10150, 10151, 25306 } }, -- Fireball
+	{ 32, { 686, 695, 705, 1088, 1106, 7641, 11659, 11660, 11661, 25307 } }, -- Shadow Bolt
+	{ 2, { 591, 585, 598, 984, 1004, 6060, 10933, 10934 } }, -- Smite
+	{ 2, { 635, 639, 647, 1026, 1042, 3472, 10328, 10329, 25292 } }, -- Holy Light
+	{ 8, { 403, 529, 548, 915, 943, 6041, 10391, 10392, 15207, 15208 } }, -- Lightning Bolt
+	{ 8, { 5176, 5177, 5178, 5179, 5180, 6780, 8905, 9912 } }, -- Wrath
+}
+for _, family in ipairs(DELAYED_PROJECTILE_SCHOOLS) do
+	for _, id in ipairs(family[2]) do
+		SCHOOL_MASKS_BY_ID[id] = family[1]
+	end
+end
 
 local schoolLocalizedBuilt = false
 

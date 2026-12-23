@@ -124,6 +124,7 @@ local function NewRegion(kind)
 	region.SetAutoFocus = function() end
 	region.ClearFocus = function() end
 	region.SetFocus = function() end
+	region.HighlightText = function(self) self._highlighted = true end
 	region.HasFocus = function() return false end
 	region.SetOrientation = function() end
 	region.SetMinMaxValues = function(self, min, max) self._min, self._max = min, max end
@@ -632,6 +633,12 @@ do
 	eq(spells.schoolMaskFor(1449), SCHOOL_MASK_ARCANE, "Arcane Explosion's Forever school is Arcane")
 	eq(spells.schoolMaskFor(408341), SCHOOL_MASK_FIRE, "Forever Fire Nova's school is Fire")
 	eq(spells.schoolMaskFor(6343), SCHOOL_MASK_PHYSICAL + SCHOOL_MASK_NATURE, "Forever Thunder Clap's school is Physical+Nature")
+	eq(spells.schoolMaskFor(133), SCHOOL_MASK_FIRE, "Fireball's school is Fire, so its late cast window cannot claim another school's hit")
+	-- Non-base ranks resolve too: the family lists are folded into the ID table, not left as
+	-- positional entries, so a rank without a localized name still gets its school.
+	eq(spells.schoolMaskFor(25306), SCHOOL_MASK_FIRE, "Fireball rank 12 resolves by ID")
+	eq(spells.schoolMaskFor(25307), SCHOOL_MASK_SHADOW, "Shadow Bolt rank 10 resolves by ID")
+	eq(spells.schoolMaskFor(15208), SCHOOL_MASK_NATURE, "Lightning Bolt rank 10 resolves by ID")
 
 	-- The lazy name fallback catches a rank or renumbering the ID list cannot know.
 	_G.__spellNames = {
@@ -812,7 +819,8 @@ NS.diagnostics.drawn = 0
 _G.__now = 200
 createdFontStrings = {}
 castAt("nameplate1", 133)
-FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", SECRET, SCHOOL_MASK_SHADOW)
+-- The hit's school is unreadable here: this checks the secret amount, not the school filter.
+FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", SECRET, SECRET)
 
 eq(NS.diagnostics.drawn, 1, "a secret amount still draws")
 local passedThrough = false
@@ -1840,6 +1848,9 @@ eq(#NS:GetNumberRivals(), 0, "a client without the addon API reports nothing")
 --------------------------------------------------------------------------------
 
 eq(NS.defaults.profile.showIcon, false, "spell icons are off by default")
+-- The font default is the client's own font, not whatever another addon registered with
+-- SharedMedia: a per-install default is how a profile silently ended up on "Bazooka".
+eq(NS.defaults.profile.font, "Friz Quadrata TT", "the default font does not depend on another addon's SharedMedia entries")
 
 -- A profile saved before the change still carries showIcon = true, so the new default only
 -- reaches it through a one-time correction recorded on the saved variable.
@@ -1913,6 +1924,61 @@ do
 	eq(NS.applyDefaultChanges(db, "NSCTMigrationTestDB"), false,
 		"the animation migration does not run twice")
 	_G.NSCTMigrationTestDB = nil
+end
+
+--------------------------------------------------------------------------------
+-- Text look: plain text with a shadow, like Blizzard's own combat text
+--------------------------------------------------------------------------------
+
+eq(NS.defaults.profile.fontFlag, "", "text has no outline by default")
+eq(NS.defaults.profile.textShadow, true, "the drop shadow is on by default")
+eq(NS.defaults.profile.sizing.smallHits, false, "small hits are not scaled down by default")
+eq(NS.defaults.profile.formatting.size, 25, "the default font size is 25")
+
+-- Not just the saved values: with the shipped defaults, a drawn number must actually carry
+-- a visible shadow region (full opacity, offset from the text, same text).
+do
+	local savedShadow, savedSize = NS.db.profile.textShadow, NS.db.profile.formatting.size
+	NS.db.profile.textShadow = NS.defaults.profile.textShadow
+	NS.db.profile.formatting.size = NS.defaults.profile.formatting.size
+	_G.__now = 1290
+	createdFontStrings = {}
+	castAt("nameplate1", 133)
+	FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 900, SCHOOL_MASK_FIRE)
+	local main = _G.__lastNumberFontString
+	local region = main and main.shadow
+	ok(region ~= nil and region:IsShown(), "the default profile draws a shadow region")
+	ok(region and math.abs((region._alpha or 0) - 1) < 0.01, "the default shadow is fully opaque", region and region._alpha)
+	-- _point holds { anchor, x, y }: the default angle 315 at distance 1.5 gives x ~ 1.06, y ~ -1.06.
+	ok(region and region._point and (region._point[2] or 0) > 0 and (region._point[3] or 0) < 0,
+		"the default shadow is offset down-right from the number")
+	ok(region and main and region._text == main._text, "the default shadow carries the number's text")
+	NS.db.profile.textShadow = savedShadow
+	NS.db.profile.formatting.size = savedSize
+end
+
+do
+	local saved = { iconDefaultOff = true, whiteDefaultOn = true, autoAttribution = true, classicDamageAnims = true }
+	_G.NSCTTextLookDB = saved
+	local db = { profile = { fontFlag = "OUTLINE", textShadow = false, sizing = { smallHits = true }, formatting = { size = 20 } } }
+	eq(NS.applyDefaultChanges(db, "NSCTTextLookDB"), true, "the old text defaults are corrected once")
+	eq(db.profile.fontFlag, "", "the outline default becomes plain")
+	eq(db.profile.textShadow, true, "the shadow default becomes on")
+	eq(db.profile.sizing.smallHits, false, "the small-hit default becomes off")
+	eq(db.profile.formatting.size, 25, "the size default becomes 25")
+	eq(_G.NSCTTextLookDB.textLookFixed, true, "the text-look correction is recorded")
+
+	-- The correction runs once: a choice made afterwards (even the old value) sticks.
+	db.profile.fontFlag = "THICKOUTLINE"
+	db.profile.textShadow = false
+	db.profile.sizing.smallHits = true
+	db.profile.formatting.size = 28
+	eq(NS.applyDefaultChanges(db, "NSCTTextLookDB"), false, "the text-look migration does not run twice")
+	eq(db.profile.fontFlag, "THICKOUTLINE", "a later outline choice is preserved")
+	eq(db.profile.textShadow, false, "a later shadow choice is preserved")
+	eq(db.profile.sizing.smallHits, true, "a later small-hit choice is preserved")
+	eq(db.profile.formatting.size, 28, "a later size choice is preserved")
+	_G.NSCTTextLookDB = nil
 end
 
 --------------------------------------------------------------------------------
@@ -1992,7 +2058,8 @@ end
 _G.__now = 1301
 createdFontStrings = {}
 castAt("nameplate1", 133)
-FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", SECRET, SCHOOL_MASK_SHADOW)
+-- Unreadable school for the same reason: the shadow is what this checks.
+FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", SECRET, SECRET)
 local secretMain = _G.__lastNumberFontString
 ok(secretMain and secretMain.shadow and secretMain.shadow._text == SECRET,
 	"a secret amount reaches the shadow by identity too")
@@ -2143,6 +2210,43 @@ if dashboard then
 		"the status line reports a missing event source", dashboard.status._text)
 	d.registered = previous
 	NS:RefreshSettings()
+end
+
+-- The copied report carries the session and the settings that shape a number, so one paste
+-- explains what a character actually had set instead of asking them to re-read the UI.
+do
+	NS:OpenDashboard()
+	local copyButton
+	for _, frame in ipairs(createdFrames) do
+		local label = frame.label and frame.label._text
+		if label == "Copy details" and frame._scripts and frame._scripts.OnClick then
+			copyButton = frame
+			break
+		end
+	end
+	ok(copyButton ~= nil, "the dashboard has a Copy details button")
+	if copyButton then
+		local hadDiagnostics = NS.db.profile.lastDiagnostics
+		local savedNames = _G.__unitNames
+		_G.__unitNames = { player = "Testchar" }
+		copyButton._scripts.OnClick(copyButton)
+		_G.__unitNames = savedNames
+		local report = NS.db.profile.lastDiagnostics or ""
+		ok(report:find("SESSION: profile=", 1, true) ~= nil, "the report names the profile")
+		ok(report:find("character=Testchar", 1, true) ~= nil, "the report names the character")
+		ok(report:find("STYLE: font=", 1, true) ~= nil, "the report carries the font style")
+		local colours = report:match("COLOURS: ([^\n]*)") or ""
+		ok(colours:find("school=" .. tostring(NS.db.profile.damageColor), 1, true) ~= nil
+			and colours:find("ability=" .. tostring(NS.db.profile.useAbilityColor) .. "/" .. tostring(NS.db.profile.abilityColor), 1, true) ~= nil
+			and colours:find("heal=" .. tostring(NS.db.profile.healColor), 1, true) ~= nil,
+			"the report carries the colour settings", colours)
+		local switches = report:match("SWITCHES: ([^\n]*)") or ""
+		ok(switches:find("spell=" .. tostring(NS.db.profile.showSpellDamage), 1, true) ~= nil
+			and switches:find("heal=" .. tostring(NS.db.profile.showHealing), 1, true) ~= nil
+			and switches:find("whiteAuto=" .. tostring(NS.db.profile.whiteAutoAttacks), 1, true) ~= nil,
+			"the report carries the category switches", switches)
+		NS.db.profile.lastDiagnostics = hadDiagnostics
+	end
 end
 
 --------------------------------------------------------------------------------
@@ -2574,7 +2678,7 @@ end
 NS.db.profile.formatting.size = 44
 NS.db.profile.showMisses = false
 NS:ResetPage("numbers")
-eq(NS.db.profile.formatting.size, 20, "reset page restores a default")
+eq(NS.db.profile.formatting.size, NS.defaults.profile.formatting.size, "reset page restores a default")
 eq(NS.db.profile.showMisses, false, "reset page leaves other pages alone")
 NS.db.profile.showMisses = true
 
@@ -2877,7 +2981,9 @@ NS.diagnostics.drawn = 0
 FireEvent("UNIT_COMBAT", "nameplate1", "SPELL", "", 500, SCHOOL_MASK_FIRE)
 eq(NS.diagnostics.drawn, 1, "a travel-time spell hit 2.5 s after its cast still draws")
 eq(NS.diagnostics.castLateMatched, _G.__lateBefore + 1, "the late match is counted, so the window can be tuned from a report")
--- An ordinary spell keeps the 2.0 s window: 2.5 s later it no longer matches.
+-- An ordinary (non-delayed) spell keeps the 2.0 s window: 2.5 s later it no longer matches.
+-- Fireball is delayed, so a Whirlwind (1680) cast stands in for the ordinary case here; it is
+-- only used for the window, since its AoE entry never reaches the cast-entry match.
 NS:ClearAttribution()
 _G.__now = 2080.0
 castAt("nameplate1", 1680)
@@ -2885,20 +2991,20 @@ _G.__now = 2082.5
 NS.diagnostics.drawn = 0
 FireEvent("UNIT_COMBAT", "nameplate1", "SPELL", "", 300, SCHOOL_MASK_PHYSICAL)
 eq(NS.diagnostics.drawn, 0, "an ordinary spell cast does not match past the ordinary window")
--- School mismatch: Whirlwind (1680) has a pinned Physical school, so a pending Physical cast
--- must not claim a frost hit on its plate. No auto attack is running, so the white-swing path
--- cannot answer for these hits first.
+-- School mismatch on a single-target cast: Fireball (133) is pinned to Fire, so a pending
+-- Fireball must not claim a physical hit on its plate. No auto attack is running, so the
+-- white-swing path cannot answer for these hits first.
 NS:ClearAttribution()
 FireEvent("PLAYER_LEAVE_COMBAT")
 _G.__now = 2090.0
-castAt("nameplate1", 1680)
+castAt("nameplate1", 133)
 NS.diagnostics.drawn = 0
-FireEvent("UNIT_COMBAT", "nameplate1", "SPELL", "", 150, SCHOOL_MASK_FROST)
-eq(NS.diagnostics.drawn, 0, "a pending physical cast cannot claim a frost hit")
--- ...but the same cast does take its own physical hit.
+FireEvent("UNIT_COMBAT", "nameplate1", "SPELL", "", 150, SCHOOL_MASK_PHYSICAL)
+eq(NS.diagnostics.drawn, 0, "a pending fire cast cannot claim a physical hit")
+-- ...but the same cast does take its own fire hit.
 _G.__now = 2090.1
-FireEvent("UNIT_COMBAT", "nameplate1", "SPELL", "", 480, SCHOOL_MASK_PHYSICAL)
-eq(NS.diagnostics.drawn, 1, "the pending physical cast takes its own physical hit")
+FireEvent("UNIT_COMBAT", "nameplate1", "SPELL", "", 480, SCHOOL_MASK_FIRE)
+eq(NS.diagnostics.drawn, 1, "the pending fire cast takes its own fire hit")
 _G.__playerAttackSpeed = nil
 FireEvent("PLAYER_LEAVE_COMBAT")
 
@@ -2932,6 +3038,46 @@ FireCastEvent("UNIT_SPELLCAST_CHANNEL_STOP", "player", "cast-chan-dmg", 1680)
 _G.__now = 2101.6
 FireEvent("UNIT_COMBAT", "nameplate1", "SPELL", "", 100, SCHOOL_MASK_PHYSICAL)
 eq(NS.diagnostics.drawn, 3, "no attribution once the channel has stopped")
+
+-- 12d. A channel owns only the hits it can attribute: a Fireball cast during a Blizzard channel
+-- still matches a fire hit the Frost channel refuses, while the channel keeps its own frost hits.
+NS:ClearAttribution()
+_G.__now = 2110.0
+_G.__unitIsTarget = "nameplate1"
+plateFrames.target = plateFrames["nameplate1"]
+FireCastEvent("UNIT_SPELLCAST_SENT", "player", "TargetMob", "cast-chan-blizz", 10)
+FireCastEvent("UNIT_SPELLCAST_CHANNEL_START", "player", "cast-chan-blizz", 10)
+castAt("nameplate1", 133)
+_G.__now = 2110.2
+NS.diagnostics.drawn = 0
+FireEvent("UNIT_COMBAT", "nameplate1", "SPELL", "", 100, SCHOOL_MASK_FROST)
+eq(NS.diagnostics.drawn, 1, "the Blizzard channel still attributes its own frost tick")
+_G.__now = 2110.3
+_G.__channelMissBefore2 = NS.diagnostics.channelSchoolMisses or 0
+FireEvent("UNIT_COMBAT", "nameplate1", "SPELL", "", 150, SCHOOL_MASK_FIRE)
+eq(NS.diagnostics.drawn, 2, "a Fireball cast during Blizzard matches a fire hit the Frost channel refuses")
+eq(NS.diagnostics.channelSchoolMisses, _G.__channelMissBefore2,
+	"a hit the cast entry matched is not also counted as a channel school miss")
+FireCastEvent("UNIT_SPELLCAST_CHANNEL_STOP", "player", "cast-chan-blizz", 10)
+
+-- 12e. A single-target channel (no pinned plate, no cap) owns its hits, so a queued cast entry
+-- is not spent while it is attributing; its disjoint-school hit is a miss, not the cast's.
+-- Fireball (133) is the channel here because it has a pinned Fire school.
+NS:ClearAttribution()
+_G.__now = 2120.0
+FireCastEvent("UNIT_SPELLCAST_CHANNEL_START", "player", "cast-chan-fb", 133)
+castAt("nameplate1", 133)
+_G.__now = 2120.2
+NS.diagnostics.drawn = 0
+FireEvent("UNIT_COMBAT", "nameplate1", "SPELL", "", 100, SCHOOL_MASK_FIRE)
+eq(NS.diagnostics.drawn, 1, "a single-target channel attributes its own fire hit")
+_G.__now = 2120.3
+_G.__channelMissBefore3 = NS.diagnostics.channelSchoolMisses or 0
+FireEvent("UNIT_COMBAT", "nameplate1", "SPELL", "", 150, SCHOOL_MASK_FROST)
+eq(NS.diagnostics.drawn, 1, "a disjoint-school hit during a single-target channel does not attribute")
+eq(NS.diagnostics.channelSchoolMisses, _G.__channelMissBefore3 + 1,
+	"the single-target channel miss is counted")
+FireCastEvent("UNIT_SPELLCAST_CHANNEL_STOP", "player", "cast-chan-fb", 133)
 
 -- 13. White swings on your target: your own combat state is not proof of who swung, so strict
 -- admits at most one white number per weapon swing interval (0.9 x your attack speed), which
