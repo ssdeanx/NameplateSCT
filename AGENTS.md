@@ -3,7 +3,7 @@
 Orientation for any agent or automation session working in this repository.
 
 NameplateSCT — a World of Warcraft addon that draws scrolling combat text on nameplates or a
-screen area. Version 1.80. Read `CHANGELOG.md` first: its newest entry is the current state.
+screen area. Version 1.82. Read `CHANGELOG.md` first: its newest entry is the current state.
 
 ## 1. Verification workflow (LSP-first)
 
@@ -22,7 +22,7 @@ During implementation, use the language server as the fast inner loop:
 | Command | Proves | Expected |
 | :--- | :--- | :--- |
 | `wowlua_ls check .` | final whole-addon diagnostic pass | `No errors or warnings` (13 files, 50 library files skipped) |
-| `bash Tests/run.sh` | runtime behaviour | `803 checks, 0 failed` (plus `Tests/harness/classic_client_test.lua`) |
+| `bash Tests/run.sh` | runtime behaviour | `814 checks, 0 failed` (plus `Tests/harness/classic_client_test.lua`) |
 
 Run both once the code is stable and before claiming a change works. `luacheck` is
 intentionally not part of this addon's verification path. If per-file LSP diagnostics and the
@@ -67,7 +67,8 @@ wowlua_ls -h                      # all subcommands
 1. **Never disable a diagnostic with a comment.** No `---@diagnostic disable`. If the analyzer
    cannot prove a thing, change the code or the contract until it can. Suppressing a
    `secret-*` finding would ship a runtime error.
-2. **Combat source is chosen by client family.** Forever (Camelot, interface 16001) and
+2. **Combat source is chosen by client family.** Forever (Camelot, interface 16001; the PTR on
+   build 1.60.2 uses 16002, and both numbers are listed in the Forever manifests) and
    Midnight are restricted: `UNIT_COMBAT` is the only permitted number source and
    `COMBAT_LOG_EVENT_UNFILTERED` must never drive damage there. Era/TBC/Wrath/MoP use CLEU.
    The restricted-path filter is `attributionMode`: `auto` (default — Balanced solo/5-man,
@@ -114,12 +115,25 @@ wowlua_ls -h                      # all subcommands
    `NameplateSCT_TBC.toc` stays at `## Interface: 20506` (Classic Anniversary). Spell data
    changes go in `Data/Spells.lua`, never back into the main chunk.
 
-## 4. File map
+## 4. Open items to check next session
 
+- **Single-target channel school mismatch is untested.** The `channelSchoolMisses` branch in
+  `isYourDamageOrMiss` (a non-AoE channel refusing a disjoint-school hit without ending the
+  channel) has no harness test: the harness's only harmful, non-AoE spell with a resolved
+  school is actually an AoE. Either add a harmful single-target spell with a pinned school to
+  the harness stubs, or verify the branch in game with a real channel.
+- **School check halves on mismatched hits.** If AoE channels should also refuse disjoint-school
+  hits on the same plate (today the AoE channel branch attributes them), that is a separate
+  change: it must not drop real ticks, and it needs its own tests before shipping.
+- **Verify the PTR interface number.** `16002` is inferred from the version scheme (PTR build
+  1.60.2); the PTR source tree carries no literal interface number. Confirm on the PTR's TOC
+  error screen if one appears.
+
+## 5. File map
 | Path | Responsibility |
 | :--- | :--- |
-| `NameplateSCT.lua` | DB defaults + migration, both combat paths, display, animation loop, filters, legacy AceConfig menu. Top-level locals live in `ANIM_CONST` / `ATTR_CONST` / `attrState` tables (152 slots at 1.80), never as loose file locals. |
-| `Data/Spells.lua` | spell families, Forever ranks, school bitmasks (`spells.schoolMaskFor`) and multi-hit AoE set. Loaded after `NameplateSCT.lua` on every client; tables resolve unlisted IDs by spell name. |
+| `NameplateSCT.lua` | DB defaults + migration, both combat paths, display, animation loop, filters, legacy AceConfig menu. Top-level locals live in `ANIM_CONST` / `ATTR_CONST` / `attrState` / `swingCarry` tables (155 slots at 1.82), never as loose file locals. |
+| `Data/Spells.lua` | spell families, Forever ranks, school bitmasks (`spells.schoolMaskFor`), the delayed-damage family (`spells.DELAYED_DAMAGE_SPELLS`, projectile casts that keep a late window) and multi-hit AoE set. Loaded after `NameplateSCT.lua` on every client; tables resolve unlisted IDs by spell name, and a name miss is cached forever, so stub names before the first lookup in tests. |
 | `Options/Widgets.lua` | brand palette `W.C`, painting, text, switch, slider, cycle row, edit box, `W.MultiLineBox` (ScrollFrame-clipped multiline box), scroll page |
 | `Options/Settings.lua` | the `/nsct` window: dashboard + pages, all writing `db.profile` |
 | `Tests/harness/unit_combat_test.lua` | Forever stubs; drives real events through the registration table |
@@ -131,7 +145,7 @@ Data flow: event → normalise per source → threshold/filter → text (secret 
 applicable) → `DisplayText` (resolve plate or screen-area anchor) → `Animate` → `OnUpdate`
 (cached target/death state, strata only on change).
 
-## 5. Pitfalls that cost real time here
+## 6. Pitfalls that cost real time here
 
 - `Frame:StopMoving` does **not** exist — it is `StopMovingOrSizing`.
 - `AceEvent` has no `RegisterUnitEvent`; register unit-filtered events on a plain frame.
@@ -157,8 +171,8 @@ applicable) → `DisplayText` (resolve plate or screen-area anchor) → `Animate
   colour, crit sizing and crit animations therefore work on Forever; they are not combat-log-only.
 - **The main chunk is on Lua 5.1's 200-local ceiling.** Adding three file-level locals in 1.73
   broke loading with `main function has more than 200 local variables` (the harness reports it at
-  its first `dofile`). As of 1.80 the main chunk uses 152 top-level local slots (`luac5.1 -l`
-  reports `locals (152)` for the main function): animation fallbacks live in `ANIM_CONST`,
+  its first `dofile`). As of 1.82 the main chunk uses 155 top-level local slots (`luac5.1 -l`
+  reports `locals (155)` for the main function): animation fallbacks live in `ANIM_CONST`,
   attribution timing/action constants in `ATTR_CONST`, attribution state in `attrState`, spell
   tables on `NameplateSCT.spells` (`Data/Spells.lua`), and swing state in `swingCarry`. New
   file-level state must be folded into one of those tables; a new loose `local` costs a slot for
@@ -196,7 +210,7 @@ applicable) → `DisplayText` (resolve plate or screen-area anchor) → `Animate
   dashboard that trusts the write is exactly how 1.64 shipped a green check over numbers that
   kept drawing. Source: `origin/forever`, `Interface/AddOns/Blizzard_CombatText/Shared/`.
 
-## 6. Deployment
+## 7. Deployment
 
 ```bash
 rsync -a --exclude .git --exclude Tests --exclude .vscode \
@@ -207,7 +221,7 @@ rsync -a --exclude .git --exclude Tests --exclude .vscode \
 Then `/reload`, and confirm the addon is enabled. The in-game dashboard (`/nsct`) reports the
 active combat source, events received and numbers drawn — use it before theorising.
 
-## 7. Durable memory
+## 8. Durable memory
 
 Mnemon memory space **NameplateSCT** holds the project documents (architecture reference, the
 version update record covering 1.56 → 1.58, the Forever restoration write-up) and the durable

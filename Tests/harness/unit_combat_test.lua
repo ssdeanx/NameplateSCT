@@ -267,6 +267,16 @@ C_NamePlate = {
 	end,
 }
 
+-- The client's swing timer: tests override __swingRangePolled to count per-hit polls and
+-- __swingRangeAnswer to control what IsTargetWithinSwingRange reports.
+C_SwingTimer = {
+	EnableRangeCheck = function() end,
+	IsTargetWithinSwingRange = function()
+		_G.__swingRangePolled = (_G.__swingRangePolled or 0) + 1
+		return _G.__swingRangeAnswer
+	end,
+}
+
 Enum = {
 	Damageclass = {
 		MaskPhysical = 0x1,
@@ -2850,6 +2860,79 @@ FireEvent("UNIT_COMBAT", "nameplate2", "WOUND", "", 400, SCHOOL_MASK_PHYSICAL)
 eq(NS.diagnostics.drawn, 0, "strict mode drops off-target AoE when threat cannot be read (secret)")
 _G.__secretThreat = nil
 
+-- 12b. Caster casts: a projectile spell keeps its cast entry past the ordinary window, and a
+-- hit whose school disagrees with the pending cast cannot spend that cast.
+NS.db.profile.attributionMode = "strict"
+NS:ClearAttribution()
+_G.__playerAttackSpeed = 2.0
+_G.__unitIsTarget = "nameplate1"
+plateFrames.target = plateFrames["nameplate1"]
+FireEvent("PLAYER_ENTER_COMBAT")
+_G.__now = 2070.0
+-- Fireball (delayed family): a hit 2.5 s after the cast still matches its late window.
+_G.__lateBefore = NS.diagnostics.castLateMatched or 0
+castAt("nameplate1", 133)
+_G.__now = 2072.5
+NS.diagnostics.drawn = 0
+FireEvent("UNIT_COMBAT", "nameplate1", "SPELL", "", 500, SCHOOL_MASK_FIRE)
+eq(NS.diagnostics.drawn, 1, "a travel-time spell hit 2.5 s after its cast still draws")
+eq(NS.diagnostics.castLateMatched, _G.__lateBefore + 1, "the late match is counted, so the window can be tuned from a report")
+-- An ordinary spell keeps the 2.0 s window: 2.5 s later it no longer matches.
+NS:ClearAttribution()
+_G.__now = 2080.0
+castAt("nameplate1", 1680)
+_G.__now = 2082.5
+NS.diagnostics.drawn = 0
+FireEvent("UNIT_COMBAT", "nameplate1", "SPELL", "", 300, SCHOOL_MASK_PHYSICAL)
+eq(NS.diagnostics.drawn, 0, "an ordinary spell cast does not match past the ordinary window")
+-- School mismatch: Whirlwind (1680) has a pinned Physical school, so a pending Physical cast
+-- must not claim a frost hit on its plate. No auto attack is running, so the white-swing path
+-- cannot answer for these hits first.
+NS:ClearAttribution()
+FireEvent("PLAYER_LEAVE_COMBAT")
+_G.__now = 2090.0
+castAt("nameplate1", 1680)
+NS.diagnostics.drawn = 0
+FireEvent("UNIT_COMBAT", "nameplate1", "SPELL", "", 150, SCHOOL_MASK_FROST)
+eq(NS.diagnostics.drawn, 0, "a pending physical cast cannot claim a frost hit")
+-- ...but the same cast does take its own physical hit.
+_G.__now = 2090.1
+FireEvent("UNIT_COMBAT", "nameplate1", "SPELL", "", 480, SCHOOL_MASK_PHYSICAL)
+eq(NS.diagnostics.drawn, 1, "the pending physical cast takes its own physical hit")
+_G.__playerAttackSpeed = nil
+FireEvent("PLAYER_LEAVE_COMBAT")
+
+-- 12c. A channel owns its hits: the cast-entry match must not spend the channel's charge first.
+-- Whirlwind (1680) is the stand-in channel: the harness marks it harmful and its school is pinned
+-- to Physical. It is an AoE spell, so this exercises the AoE channel branch, which keeps
+-- attributing same-plate hits while the channel is active.
+NS:ClearAttribution()
+_G.__now = 2100.0
+_G.__unitIsTarget = "nameplate1"
+plateFrames.target = plateFrames["nameplate1"]
+FireCastEvent("UNIT_SPELLCAST_CHANNEL_START", "player", "cast-chan-dmg", 1680)
+_G.__now = 2100.6
+NS.diagnostics.drawn = 0
+FireEvent("UNIT_COMBAT", "nameplate1", "SPELL", "", 100, SCHOOL_MASK_PHYSICAL)
+eq(NS.diagnostics.drawn, 1, "a channel tick draws while the channel is active")
+_G.__now = 2101.2
+FireEvent("UNIT_COMBAT", "nameplate1", "SPELL", "", 100, SCHOOL_MASK_PHYSICAL)
+eq(NS.diagnostics.drawn, 2, "a second channel tick still draws (the cast entry did not swallow it)")
+_G.__channelMissBefore = NS.diagnostics.channelSchoolMisses or 0
+_G.__now = 2101.3
+FireEvent("UNIT_COMBAT", "nameplate1", "SPELL", "", 100, SCHOOL_MASK_ARCANE)
+eq(NS.diagnostics.drawn, 2, "a disjoint-school hit during an AoE channel does not attribute")
+eq(NS.diagnostics.channelSchoolMisses, _G.__channelMissBefore,
+	"the single-target channel miss counter is untouched by the AoE channel branch")
+_G.__now = 2101.4
+FireEvent("UNIT_COMBAT", "nameplate1", "SPELL", "", 100, SCHOOL_MASK_PHYSICAL)
+eq(NS.diagnostics.drawn, 3, "a same-school hit during the AoE channel attributes again")
+-- The channel ends and stops attributing.
+FireCastEvent("UNIT_SPELLCAST_CHANNEL_STOP", "player", "cast-chan-dmg", 1680)
+_G.__now = 2101.6
+FireEvent("UNIT_COMBAT", "nameplate1", "SPELL", "", 100, SCHOOL_MASK_PHYSICAL)
+eq(NS.diagnostics.drawn, 3, "no attribution once the channel has stopped")
+
 -- 13. White swings on your target: your own combat state is not proof of who swung, so strict
 -- admits at most one white number per weapon swing interval (0.9 x your attack speed), which
 -- stops a second player's swing in the same interval from drawing on top of yours.
@@ -2874,6 +2957,47 @@ eq(NS.diagnostics.drawn, 2, "strict draws your next swing on the beat")
 _G.__now = 2044.4
 FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 170, SCHOOL_MASK_PHYSICAL)
 eq(NS.diagnostics.drawn, 2, "a hit off your swing beat is refused")
+
+-- 13a. The client's pushed range answer (PLAYER_SWING_RANGE_UPDATE) is preferred over polling
+-- IsTargetWithinSwingRange per hit, and never outlives the target it was about.
+NS:ClearAttribution()
+_G.__unitIsTarget = "nameplate1"
+plateFrames.target = plateFrames["nameplate1"]
+FireEvent("PLAYER_ENTER_COMBAT")
+_G.__now = 2060.0
+_G.__swingRangeAnswer = true
+_G.__swingRangePolled = 0
+FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 150, SCHOOL_MASK_PHYSICAL)
+eq(NS.diagnostics.drawn, 3, "the first hit anchors the beat")
+eq(_G.__swingRangePolled, 1, "without a pushed answer the fallback polls the range")
+FireEvent("PLAYER_SWING_RANGE_UPDATE", 0, false, true)
+_G.__now = 2062.0
+_G.__swingRangePolled = 0
+FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 150, SCHOOL_MASK_PHYSICAL)
+eq(NS.diagnostics.drawn, 3, "a pushed out-of-range answer refuses the on-beat hit")
+eq(_G.__swingRangePolled, 0, "the pushed answer is used instead of polling")
+FireEvent("PLAYER_SWING_RANGE_UPDATE", 0, true, true)
+_G.__now = 2062.0
+FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 150, SCHOOL_MASK_PHYSICAL)
+eq(NS.diagnostics.drawn, 4, "a pushed in-range answer lets the next on-beat hit draw")
+-- A target swap invalidates the cached answer: the plate check alone would not (the hit's
+-- own plate has no entry), so PLAYER_TARGET_CHANGED must drop it.
+_G.__savedNameplate2, _G.__savedUnitIsTarget = plateFrames.nameplate2, _G.__unitIsTarget
+plateFrames.nameplate2 = plateFrames["nameplate1"]
+_G.__unitIsTarget = "nameplate2"
+FireEvent("PLAYER_TARGET_CHANGED")
+_G.__now = 2064.0
+_G.__swingRangePolled = 0
+FireEvent("UNIT_COMBAT", "nameplate2", "WOUND", "", 150, SCHOOL_MASK_PHYSICAL)
+eq(_G.__swingRangePolled, 1, "PLAYER_TARGET_CHANGED drops the pushed answer, so the fallback polls again")
+plateFrames.nameplate2 = _G.__savedNameplate2
+_G.__unitIsTarget = _G.__savedUnitIsTarget
+plateFrames.target = plateFrames["nameplate1"]
+_G.__swingRangeAnswer = nil
+_G.__swingRangePolled = nil
+-- One later accepted swing re-anchors the beat for the sections below.
+_G.__now = 2070.0
+FireEvent("UNIT_COMBAT", "nameplate1", "WOUND", "", 150, SCHOOL_MASK_PHYSICAL)
 
 -- 13b. The client's own swing timer (C_SwingTimer PLAYER_SWING) marks YOUR swing. A hit that
 -- lands just after it is yours even though it is nowhere near the predicted beat, and the swing

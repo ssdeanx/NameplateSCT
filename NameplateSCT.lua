@@ -480,6 +480,17 @@ NameplateSCT.diagnostics = {
 	-- field, the action is the only plain evidence of which admission path a hit belongs to.
 	actions = {},
 	secret = 0,
+	-- Spell hits matched to their cast entry: how many matched only past the ordinary
+	-- DAMAGE_CAST_WINDOW (a travel-time spell, or latency worth widening the window for) and how
+	-- many were admitted only because the cast's school matched the hit's school. If hits are
+	-- being dropped as "not your damage" while casts are pending, these say whether the window
+	-- or the school check is what rejected them.
+	castLateMatched = 0,
+	castSchoolFiltered = 0,
+	-- Hits an active channel refused on school alone. The channel is NOT ended by these; a
+	-- rising count means the resolved school for a channel disagrees with what UNIT_COMBAT
+	-- reports (bad school data or another caster's tick sharing the plate).
+	channelSchoolMisses = 0,
 	duplicates = 0,
 	refused = 0,
 	lastEvent = 0,
@@ -2427,6 +2438,10 @@ function NameplateSCT:OnEnable()
 		-- Your own swing, timestamped by the client's swing timer. Without it a white hit on
 		-- your target cannot be told apart from another player's swing on the same mob.
 		pcall(self.RegisterEvent, self, "PLAYER_SWING")
+		-- The client's pushed answer to the same range check the fallback polls, for swing
+		-- types whose range check is enabled above. Purely an optimization: absent on a
+		-- client that does not offer it, the poll below still answers.
+		pcall(self.RegisterEvent, self, "PLAYER_SWING_RANGE_UPDATE")
 		-- Mirror Blizzard_SwingTimer, which enables the range check before it ever polls
 		-- IsTargetWithinSwingRange (UpdateRangeCheckRegistration): the poll only answers
 		-- for enabled swing types, and the beat fallback below relies on that answer.
@@ -3657,6 +3672,12 @@ local ATTR_CONST = {
 		HOT_GAP = 1.8,
 	},
 	DAMAGE_CAST_WINDOW = 2.0,
+	-- Projectile and travel-time spells confirm on the server well after the cast finishes, and
+	-- a laggy client adds to that. An entry is kept this long instead of DAMAGE_CAST_WINDOW when
+	-- its spell is known to have a travel time (spells.DELAYED_DAMAGE_SPELLS), and the ordinary
+	-- window still applies to every other spell. Without it a late hit matches nothing and is
+	-- dropped as "not your damage".
+	DAMAGE_CAST_LATE_WINDOW = 3.0,
 	AOE_CAST_WINDOW = 1.8,
 	STRICT_AOE_CAST_WINDOW = 1.4,
 	GROUND_AOE_WINDOW = 8.0,
@@ -3761,6 +3782,12 @@ local swingCarry = {
 	stampPlates = {},
 	pendingHits = {},
 	probeDeadline = 0,
+	-- PLAYER_SWING_RANGE_UPDATE cache, per swing type (0 melee main hand, 1 off hand, 2 ranged):
+	-- the last answer the client pushed and the target plate it was about. The answer is only
+	-- trusted while the current target is still that plate, so a target swap can never reuse
+	-- the old target's in-range answer.
+	rangeInRange = {},
+	rangePlate = {},
 }
 
 local function clearAttributionState()
@@ -3786,6 +3813,8 @@ local function clearAttributionState()
 	swingCarry.stamps = { [0] = 0, [1] = 0, [2] = 0 }
 	swingCarry.stampPlates = {}
 	swingCarry.pendingHits = {}
+	swingCarry.rangeInRange = {}
+	swingCarry.rangePlate = {}
 end
 
 function NameplateSCT:ClearAttribution()
@@ -4255,6 +4284,11 @@ local function recordDamageCast(spellID, meta, castUnit, now, isChannel)
 	elseif isAuto then
 		window = 1.5
 		hitsLeft = 1
+	elseif spells.DELAYED_DAMAGE_SPELLS[spellID] then
+		-- Only a single-target, non-ground, non-auto spell may keep the late window: for an
+		-- AoE the longer life would let one cast admit hits it never dealt. Applied after the
+		-- classification so an overlapping spell can never silently widen a multi-hit cap.
+		window = ATTR_CONST.DAMAGE_CAST_LATE_WINDOW
 	end
 
 	if #attrState.pendingDamageCasts >= ATTR_CONST.MAX_PENDING_DAMAGE_CASTS then
@@ -4427,7 +4461,29 @@ end
 
 function NameplateSCT:PLAYER_TARGET_CHANGED()
 	swingCarry.pendingHits = {}
+	-- A range answer describes the old target; drop it rather than let the plate check
+	-- alone carry it.
+	swingCarry.rangeInRange = {}
+	swingCarry.rangePlate = {}
 	self:ForgetUnitAttribution("target")
+end
+
+-- C_SwingTimer.PlayerSwingRangeUpdate: the client pushes whether the current target is within
+-- auto attack range for a swing type whose range check is enabled, instead of us polling
+-- IsTargetWithinSwingRange per hit. The answer is cached per swing type and pinned to the
+-- current target plate. isInRange may be nil (no target, unattackable target, no weapon), and
+-- checksRange false means no check was made: both are "unknown", never "out of range".
+function NameplateSCT:PLAYER_SWING_RANGE_UPDATE(event, swingType, isInRange, checksRange)
+	if event ~= "PLAYER_SWING_RANGE_UPDATE" then return end
+	if type(swingType) ~= "number" or swingType < 0 or swingType > 2 then return end
+	if isSecretValue(isInRange) or isSecretValue(checksRange) then return end
+	if checksRange ~= true or type(isInRange) ~= "boolean" then
+		swingCarry.rangeInRange[swingType] = nil
+		swingCarry.rangePlate[swingType] = nil
+		return
+	end
+	swingCarry.rangeInRange[swingType] = isInRange
+	swingCarry.rangePlate[swingType] = getNamePlateForUnit("target")
 end
 
 function NameplateSCT:PLAYER_REGEN_ENABLED()
@@ -4524,12 +4580,22 @@ function NameplateSCT:UNIT_SPELLCAST_CHANNEL_START(event, unit, castGUID, spellI
 			or spells.AOE_DAMAGE_SPELLS[spellID] == true
 			or spells.GROUND_AOE_DAMAGE_SPELLS[spellID] == true
 			or (not isStrict and not metaHasPinnedTarget(meta))
+		-- How many hits this channel may still attribute. A channel is one damage stream, but a
+		-- channeled multi-hit cast (Arcane Missiles, Mind Flay, Drain Soul) fires a number per
+		-- missile/tick, so a known multi-hit channel gets a generous cap instead of one; a
+		-- single-hit channel leaves it nil (no cap). Everything is bounded by the channel's own
+		-- age (DAMAGE_CHANNEL_MAX) and, for AoE, the per-plate school check.
+		local channelHits
+		if spells.AOE_MULTI_HIT_SPELLS[spellID] or spells.AOE_DAMAGE_SPELLS[spellID] then
+			channelHits = 24
+		end
 		attrState.activeDamageChannel = {
 			spellID = spellID,
 			castGUID = castGUID,
 			startedAt = now,
 			isAoe = isAoe,
 			meta = meta,
+			hitsLeft = channelHits,
 			schoolMask = isForever and spells.schoolMaskFor(spellID) or nil,
 		}
 		recordDamageCast(spellID, meta, unit, now, true)
@@ -4722,7 +4788,13 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 	local isStrict = (mode ~= "balanced")
 
 	-- Priority 1: Targeted offensive ability casts matching this unit (prefer non-auto casts first).
-	if action ~= "SWING" then
+	-- An active channel owns its hits: its own branch below is what counts them (and caps
+	-- them), so the cast-entry match must not spend the same charge first and leave the
+	-- channel branch with nothing.
+	local channelOwnsHits = attrState.activeDamageChannel ~= nil
+		and (now - (attrState.activeDamageChannel.startedAt or 0)) >= 0
+		and (now - (attrState.activeDamageChannel.startedAt or 0)) <= ATTR_CONST.DAMAGE_CHANNEL_MAX
+	if action ~= "SWING" and not channelOwnsHits then
 		for i = #attrState.pendingDamageCasts, 1, -1 do
 			local entry = attrState.pendingDamageCasts[i]
 			local age = now - (entry.time or 0)
@@ -4735,9 +4807,21 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 			if not blocksNextSwing and not entry.isAoe and not entry.isAutoAttack and (entry.hitsLeft or 0) > 0
 				and (not entry.isPet or allowPet)
 				and age >= 0 and age <= (entry.window or ATTR_CONST.DAMAGE_CAST_WINDOW)
+				and aoeSchoolMatches(entry, schoolMask)
 				and unitMatchesMeta(unit, plate, false, isPetTarget, unitName, isTargetUnit, entry)
 			then
 				entry.hitsLeft = entry.hitsLeft - 1
+				local d = NameplateSCT.diagnostics
+				if d then
+					if age > ATTR_CONST.DAMAGE_CAST_WINDOW then d.castLateMatched = d.castLateMatched + 1 end
+					-- Only a hit the school check actually had to decide: a cast with a known
+					-- school and a readable, non-zero hit school. Anything else would have
+					-- matched on target alone, so counting it would overstate the filter.
+					if entry.schoolMask and entry.schoolMask ~= 0 and type(schoolMask) == "number"
+						and canaccessvalue(schoolMask) and not isSecretValue(schoolMask) and schoolMask ~= 0 then
+						d.castSchoolFiltered = d.castSchoolFiltered + 1
+					end
+				end
 				if spells.NEXT_SWING_ABILITIES[entry.spellID] then
 					-- This ability rode a MainHand swing and consumed it. Remember where it landed
 					-- and clear the pending MainHand stamp so neither the converted swing report
@@ -4757,6 +4841,7 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 		local age = now - (entry.time or 0)
 		if entry.isAutoAttack and (entry.hitsLeft or 0) > 0
 			and age >= 0 and age <= (entry.window or 1.5)
+			and aoeSchoolMatches(entry, schoolMask)
 			and unitMatchesMeta(unit, plate, false, isPetTarget, unitName, isTargetUnit, entry)
 		then
 			entry.hitsLeft = entry.hitsLeft - 1
@@ -4804,8 +4889,25 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 					and not aoeSchoolMatches(attrState.activeDamageChannel, schoolMask) then
 					aoeSchoolRejected = true
 				end
-			elseif attrState.activeDamageChannel.meta and unitMatchesMeta(unit, plate, false, isPetTarget, unitName, isTargetUnit, attrState.activeDamageChannel.meta) then
-				return true, false, attrState.activeDamageChannel.spellID
+			elseif attrState.activeDamageChannel.meta and unitMatchesMeta(unit, plate, false, isPetTarget, unitName, isTargetUnit, attrState.activeDamageChannel.meta)
+				and (attrState.activeDamageChannel.hitsLeft or 1) > 0
+			then
+				if aoeSchoolMatches(attrState.activeDamageChannel, schoolMask) then
+					-- A single-target channel (Drain Life, Mind Flay) may attribute a bounded
+					-- number of hits: spend one so it can never attribute more than it could
+					-- deal. The count is advisory (a channel is one damage stream) and the
+					-- branch is bounded by the channel's own age.
+					if attrState.activeDamageChannel.hitsLeft then
+						attrState.activeDamageChannel.hitsLeft = attrState.activeDamageChannel.hitsLeft - 1
+					end
+					return true, false, attrState.activeDamageChannel.spellID
+				end
+				-- A mismatch never ends the channel: one stray hit (another caster's tick, a
+				-- wand) must not block every later legitimate tick. It is only counted, so a
+				-- report can show whether the school data disagrees with the client.
+				attrState.activeDamageChannel.schoolMisses = (attrState.activeDamageChannel.schoolMisses or 0) + 1
+				local d = NameplateSCT.diagnostics
+				if d then d.channelSchoolMisses = d.channelSchoolMisses + 1 end
 			end
 		else
 			attrState.activeDamageChannel = nil
@@ -4964,14 +5066,22 @@ local function isYourDamageOrMiss(unit, action, flagText, schoolMask, plate, onT
 			else
 				-- Fallback only for clients that never fire PLAYER_SWING. If C_SwingTimer can
 				-- explicitly confirm we are out of swing range (false, never nil), refuse.
-				local outOfSwingRange = false
-				if C_SwingTimer and C_SwingTimer.IsTargetWithinSwingRange then
-					local rangeType = rangedHit and 2 or 0
-					local okRange, inRange = pcall(C_SwingTimer.IsTargetWithinSwingRange, rangeType)
-					if okRange and canaccessvalue(inRange) and not isSecretValue(inRange) and inRange == false then
-						outOfSwingRange = true
+				-- The pushed PLAYER_SWING_RANGE_UPDATE answer is preferred over polling; it is
+				-- used only while it describes the plate this hit is on.
+				local rangeType = rangedHit and 2 or 0
+				local inRange = swingCarry.rangeInRange[rangeType]
+				local rangePlate = swingCarry.rangePlate[rangeType]
+				if inRange == nil or (rangePlate ~= nil and rangePlate ~= plate) then
+					inRange = nil
+					if C_SwingTimer and C_SwingTimer.IsTargetWithinSwingRange then
+						local okRange, polled = pcall(C_SwingTimer.IsTargetWithinSwingRange, rangeType)
+						if okRange and canaccessvalue(polled) and not isSecretValue(polled)
+							and type(polled) == "boolean" then
+							inRange = polled
+						end
 					end
 				end
+				local outOfSwingRange = (inRange == false)
 				if outOfSwingRange then
 					swingReady = false
 				elseif attrState.lastAutoFallbackAt == 0 then

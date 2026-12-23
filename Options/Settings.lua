@@ -926,6 +926,7 @@ local function buildDashboard(content)
 				d.waitAgeSum, d.waitAgeCount, d.waitAgeMax, d.waitExpired = 0, 0, 0, 0
 				d.waitNoStamp, d.waitStale, d.waitPlate, d.waitKind = 0, 0, 0, 0
 				d.petAdmitted, d.petRefused, d.petNameFallback = 0, 0, 0
+				d.castLateMatched, d.castSchoolFiltered, d.channelSchoolMisses = 0, 0, 0
 				d.units = {}
 				d.actions = {}
 				d.dropped = {}
@@ -1028,6 +1029,8 @@ local function buildDashboard(content)
 					math.floor(((d.waitAgeMax or 0)) * 1000 + 0.5), d.waitAgeCount or 0))
 				addLine(("PET: admitted=%d pettargetRefused=%d nameFallback=%d"):format(
 					d.petAdmitted or 0, d.petRefused or 0, d.petNameFallback or 0))
+				addLine(("CASTS: lateMatched=%d schoolChecked=%d channelSchoolMisses=%d"):format(
+					d.castLateMatched or 0, d.castSchoolFiltered or 0, d.channelSchoolMisses or 0))
 				addLine(("CLIENT: secret=%d refused=%d duplicates=%d missesDrawn=%d pool=%d/%d fct=%s fctvars=%d/%d"):format(
 					d.secret or 0, d.refused or 0, d.duplicates or 0, d.misses or 0,
 					active, pools, fct, stillOn, steered))

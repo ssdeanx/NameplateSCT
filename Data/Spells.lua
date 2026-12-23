@@ -112,6 +112,29 @@ local AUTO_REPEAT_SPELLS_NAMES = {
 }
 spells.AUTO_REPEAT_SPELLS = buildSpellTable(AUTO_REPEAT_SPELLS_IDS, AUTO_REPEAT_SPELLS_NAMES)
 
+-- DELAYED_DAMAGE_SPELLS (6 IDs, 6 families)
+-- Single-target spells whose damage is a projectile or otherwise confirms well after the
+-- cast finishes. A cast entry for one of these keeps its late window (DAMAGE_CAST_LATE_WINDOW)
+-- so a hit that lands late still matches its cast instead of being dropped.
+--
+-- The family names are what actually cover the ranks: buildSpellTable resolves an unlisted
+-- spell ID by the name the client reports for it, so every rank of these on every client
+-- matches without listing each ID (and a wrong ID would silently mismatch a real spell).
+-- Keep NO delayed AoE spell here: its hitsLeft is a multi-hit cap and a longer life would
+-- let one cast admit hits it never dealt.
+local DELAYED_DAMAGE_SPELLS_IDS = {
+	686, -- Shadow Bolt
+	133, -- Fireball
+	591, -- Smite
+	635, -- Holy Light
+	403, -- Lightning Bolt
+	5176, -- Wrath
+}
+local DELAYED_DAMAGE_SPELLS_NAMES = {
+	"Shadow Bolt", "Fireball", "Smite", "Holy Light", "Lightning Bolt", "Wrath",
+}
+spells.DELAYED_DAMAGE_SPELLS = buildSpellTable(DELAYED_DAMAGE_SPELLS_IDS, DELAYED_DAMAGE_SPELLS_NAMES)
+
 -- NEXT_SWING_ABILITIES (63 IDs, 5 families)
 local NEXT_SWING_ABILITIES_IDS = {
 	845, 7369, 11608, 11609, 20569, -- Cleave

@@ -1,5 +1,20 @@
 # NameplateSCT
 
+## [1.82] (2026-12-23)
+
+### Forever PTR readiness, pushed swing range & caster cast matching
+
+- **Forever PTR interface (NameplateSCT_Forever.toc, NameplateSCT.toc)** — the Forever manifests list `16002` (PTR build 1.60.2) alongside the live `16001`. Both numbers are accepted, so live Forever and the PTR load the same files; nothing changes on 1.60.1.
+- **Client-pushed swing range (NameplateSCT.lua)** — `PLAYER_SWING_RANGE_UPDATE` is subscribed and cached per swing type, pinned to the target plate. The auto-attack fallback prefers that pushed answer and only polls `IsTargetWithinSwingRange` when there is none (or when the cached answer is about another plate). The cache is dropped on `PLAYER_TARGET_CHANGED` and on attribution resets. `isInRange` nil (no target, unattackable target, no weapon) and `checksRange` false are treated as unknown, never as out of range, per the client's documentation.
+- **Caster cast matching (NameplateSCT.lua, Data/Spells.lua)** — the single-target and auto-repeat cast matchers now apply the same school check the AoE path already used, so a pending fire cast cannot claim a wand's physical hit. The delayed-damage family (Shadow Bolt, Fireball, Smite, Holy Light, Lightning Bolt, Wrath; resolved by name for every rank) keeps its cast entry for `DAMAGE_CAST_LATE_WINDOW` (3.0 s) instead of 2.0 s, so a projectile that confirms late still matches its cast.
+- **Caster diagnostics (NameplateSCT.lua, Options/Settings.lua)** — new counters `castLateMatched` (matched past the ordinary window), `castSchoolFiltered` (matched where the school check actually decided) and `channelSchoolMisses` (a channel hit refused on school alone, without ending the channel). They appear in the copied report's CASTS line and reset with the other counters.
+- **Harness (Tests/harness/unit_combat_test.lua)** — `C_SwingTimer` stub, and checks for the pushed range answer (used instead of polling, refused out-of-range, invalidated by a target change), the late cast window, and the school mismatch.
+
+### Version & verification
+
+- **All seven NameplateSCT*.toc files report 1.81** (the version bump for these notes is pending).
+- **Verification gates:** `wowlua_ls check .` passes with no errors or warnings (13 files), `bash Tests/run.sh` passes 814 checks with 0 failures.
+
 ## [1.81] (2026-12-22)
 
 ### Classic spacing & linger, exact crit-shadow sync
